@@ -62,6 +62,8 @@ internal static class WpfUiTests
             var source=(System.Windows.Interop.HwndSource)PresentationSource.FromVisual(panel);
             check(panel.AllowsTransparency && source.CompositionTarget.BackgroundColor.A==0,
                 "battery "+mode+" host leaves the area outside the rounded surface transparent");
+            var panelButtons=new[] { Find<Button>(panel,"SettingsButton"),Find<Button>(panel,"RefreshButton") };
+            check(panelButtons.All(UsesKeyboardOnlyFocusVisual),"battery "+mode+" buttons use a keyboard-only focus cue");
             var cards=Find<StackPanel>(panel,"DeviceList");
             check(cards.Children.Count==2,"battery "+mode+" panel has exactly two device cards");
             string[] text=Descendants(panel).OfType<TextBlock>().Select(x=>x.Text).ToArray();
@@ -159,6 +161,10 @@ internal static class WpfUiTests
             var startup=Find<CheckBox>(window,"StartupToggle");
             var interval=Find<TextBox>(window,"IntervalInput");
             var error=Find<TextBlock>(window,"ErrorText");
+            var more=Find<Button>(window,"IntervalMore");
+            var less=Find<Button>(window,"IntervalLess");
+            check(new Control[] { startup,theme,disconnected,icons,interval,less,more }.All(UsesKeyboardOnlyFocusVisual),
+                "settings "+mode+" controls keep their normal border on focus and provide a keyboard-only focus cue");
             check(window.FindPart("SaveButton")==null && window.FindPart("CancelButton")==null,
                 "settings "+mode+" has neither a save nor a cancel button");
             check(changes.Count==0 && startupChanges.Count==0,"settings "+mode+" opens without persisting loaded values");
@@ -186,7 +192,6 @@ internal static class WpfUiTests
             theme.RaiseEvent(new SelectionChangedEventArgs(Selector.SelectionChangedEvent,new object[0],new object[0]));
             check(changes.Count==3,"settings "+mode+" skips another save for the same preferences");
 
-            var more=Find<Button>(window,"IntervalMore");
             more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(changes.Skip(3).Select(next=>next.PollSeconds).SequenceEqual(new[] { 61,62 }) && window.IsVisible,
@@ -201,6 +206,8 @@ internal static class WpfUiTests
         combo.IsDropDownOpen=true; Pump(); combo.ApplyTemplate();
         Popup popup=(Popup)combo.Template.FindName("PART_Popup",combo);
         check(popup!=null && popup.IsOpen && popup.Child is FrameworkElement,"theme "+mode+" choice uses the real WPF popup");
+        var fieldBorder=(Border)combo.Template.FindName("FieldBorder",combo);
+        check(Equals(fieldBorder.BorderBrush,combo.BorderBrush),"theme "+mode+" keeps the default field border while its dropdown is open");
         var child=(FrameworkElement)popup.Child; child.UpdateLayout();
         check(!Descendants(child).OfType<ScrollBar>().Any(),"theme "+mode+" fixed choices have no empty scrollbar controls");
         var dropdownBorder=(Border)combo.Template.FindName("DropdownBorder",combo);
@@ -220,6 +227,15 @@ internal static class WpfUiTests
         check(hit!=null && IsWithin(hit,option),"theme "+mode+" far-right option area participates in the row hit target");
         SaveScales(child,"dropdown-selected-"+mode.ToLowerInvariant(),true);
         combo.IsDropDownOpen=false; combo.SelectedIndex=originalSelection; Pump();
+    }
+
+    private static bool UsesKeyboardOnlyFocusVisual(Control control)
+    {
+        control.ApplyTemplate();
+        return control.Focusable && control.FocusVisualStyle!=null
+            && !control.Template.Triggers.OfType<Trigger>().Any(trigger=>
+                (trigger.Property==UIElement.IsKeyboardFocusedProperty || trigger.Property==UIElement.IsKeyboardFocusWithinProperty)
+                && trigger.Setters.OfType<Setter>().Any(setter=>setter.Property==Border.BorderBrushProperty));
     }
 
     private static void TestMenu(string mode)
