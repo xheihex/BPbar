@@ -6,15 +6,19 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 
 | 模块 | 职责 |
 | --- | --- |
-| [Program.cs](../src/BPbar/Program.cs) | 启动与单实例协调、已知蓝牙设备枚举、设置持久化、诊断命令，以及将设备读数投影到统一快照。 |
-| [RfcommBatteryReader.cs](../src/BPbar/RfcommBatteryReader.cs) | 查询 Windows 的连接状态，通过 RFCOMM 电量通道读取耳机并解析分项报文，管理失败退避。 |
-| [KeyboardBatteryReader.cs](../src/BPbar/KeyboardBatteryReader.cs) | 读取 Windows 设备电量属性，必要时用厂商 HID++ 接口取得键盘电量档位。 |
-| [BluetoothReconnect.cs](../src/BPbar/BluetoothReconnect.cs) | 处理手动重连，向 Windows 发送目标设备的连接请求并确认链路。 |
-| [TrayApp.cs](../src/BPbar/TrayApp.cs) · [ConnectionBatteryRead.cs](../src/BPbar/ConnectionBatteryRead.cs) | 调度定时、手动和连接事件刷新，执行每次连接的限次读取，持久化被移除的卡片。 |
-| [DisplayModel.cs](../src/BPbar/DisplayModel.cs) · [TrayImage.cs](../src/BPbar/TrayImage.cs) | 分组、过滤、最低值与色阶计算，绘制完整 0–100 数字图标。 |
+| [Reader.cs](../src/BPbar.Core/Reader.cs) · [BluetoothCatalog.cs](../src/BPbar.Core/BluetoothCatalog.cs) | 枚举 Windows 已知设备，读取设备电量并生成统一快照。 |
+| [RfcommBatteryReader.cs](../src/BPbar.Core/RfcommBatteryReader.cs) | 查询 Windows 的连接状态，通过 RFCOMM 电量通道读取耳机并解析分项报文，管理失败退避。 |
+| [KeyboardBatteryReader.cs](../src/BPbar.Core/KeyboardBatteryReader.cs) | 读取 Windows 设备电量属性，必要时用厂商 HID++ 接口取得键盘电量档位。 |
+| [BluetoothReconnect.cs](../src/BPbar.Core/BluetoothReconnect.cs) | 处理手动重连，向 Windows 发送目标设备的连接请求并确认链路。 |
+| [BatteryMonitor.cs](../src/BPbar.Core/BatteryMonitor.cs) · [ConnectionBatteryRead.cs](../src/BPbar.Core/ConnectionBatteryRead.cs) | 协调刷新、连接变化、限次重试和设备缓存。通过回调写入设置及快照，向前端发布刷新和重连状态。 |
+| [DisplayModel.cs](../src/BPbar.Core/DisplayModel.cs) | 根据连接及读数状态对设备分组和过滤，并计算最低电量。 |
+| [Program.cs](../src/BPbar/Program.cs) · [JsonFiles.cs](../src/BPbar/JsonFiles.cs) · [Startup.cs](../src/BPbar/Startup.cs) | WPF 程序入口、单实例协调、诊断命令、.NET Framework JSON 持久化和登录启动。 |
+| [TrayApp.cs](../src/BPbar/TrayApp.cs) · [TrayImage.cs](../src/BPbar/TrayImage.cs) · [Palette.cs](../src/BPbar/Palette.cs) | 管理托盘生命周期与 WPF 界面定时器，将电量和连接状态绘成对应色阶的 0–100 数字图标。 |
 | [WpfWindows.cs](../src/BPbar/WpfWindows.cs) · [TrayMenu.cs](../src/BPbar/TrayMenu.cs) · [UiTheme.cs](../src/BPbar/UiTheme.cs) | 窗口、主题和菜单交互，载入[面板](../src/BPbar/Views/BatteryPanel.xaml)、[设置](../src/BPbar/Views/Settings.xaml)与[共享模板](../src/BPbar/Ui/Theme.xaml)。 |
 
-每轮读取先枚举 Windows 已知设备，首次未配置地址时用已支持的型号匹配设备。耳机和键盘读取并行，结果包含每个分项的连接状态、可空电量、采样时间、来源及诊断信息。读取在后台执行，WPF 调度线程接收快照，再更新面板和托盘。
+`src/BPbar.Core/` 是按源码引用的共用层。WPF 构建将共用代码和桌面入口编译进同一个 EXE。前端在具有同步上下文的同一线程上调用 `BatteryMonitor` 并接收其通知，设备查询在线程池执行。前端负责定时触发刷新和连接检查，并在收到完成通知后安排下一次定时刷新。仅验证共用层时，`.\tools\Test.ps1 -CoreOnly` 独立编译并运行协议和后端测试。
+
+每轮读取先枚举 Windows 已知设备，首次未配置地址时用已支持的型号匹配设备。耳机和键盘读取并行，结果包含每个分项的连接状态、可空电量、采样时间、来源及诊断信息。WPF 调度线程接收刷新通知后更新面板和托盘。
 
 ## 蓝牙读取与状态
 
@@ -60,3 +64,7 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 实时设置版本通过 17 项协议断言和 131 项显示及 WPF 断言。深浅主题分别在四档比例下渲染。在 Windows 会话中用隔离的配置文件验证了实时写入、主题同步、断联卡片切换、托盘模式、电量刷新定时器、关闭后保留设置和失焦时保留窗口。登录启动的即时提交和失败回退由自动测试覆盖，实际重新登录尚待验证。
 
 控件边框调整通过 17 项协议断言和 137 项显示及 WPF 断言。新增检查覆盖深浅主题中的按钮和设置字段焦点样式，以及真实 WPF 下拉弹层展开时的默认边框。离屏预览覆盖 100%、125%、150% 和 200%。
+
+2026-11-28 完成共用层拆分。独立后端构建通过 17 项协议断言和 24 项后端断言，包含旧偏好保留和写入失败回退。全量测试另通过 116 项显示及 WPF 断言。重构前后的 45 张离屏预览逐文件 SHA-256 相同。
+
+隔离启动检查通过，`--background` 写出首轮快照后正常退出，`--devices` 与 `--snapshot` 均生成诊断文件，原有设置副本保留各字段。本次测试会话枚举到 0 台蓝牙设备，`--snapshot` 返回 2 并生成四个无读数的分项。设备实机读数和重连需在设备可用时验证。

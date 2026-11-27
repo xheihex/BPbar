@@ -5,7 +5,8 @@ $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.
 if (-not (Test-Path -LiteralPath $compilerPath)) { throw '.NET Framework C# compiler not found.' }
 $outputFile = if ([IO.Path]::IsPathRooted($OutputPath)) { $OutputPath } else { Join-Path $projectRoot $OutputPath }
 New-Item -ItemType Directory -Path (Split-Path -Parent $outputFile) -Force | Out-Null
-$sources = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src\BPbar') -Filter '*.cs' | ForEach-Object FullName)
+$sourceDirectories = (Join-Path $projectRoot 'src\BPbar.Core'), (Join-Path $projectRoot 'src\BPbar')
+$sources = @(Get-ChildItem -LiteralPath $sourceDirectories -Filter '*.cs' -File | ForEach-Object FullName)
 $wpfDirectory = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $references = @('System.Windows.Forms.dll','System.Drawing.dll','System.Web.Extensions.dll','System.Xaml.dll', (Join-Path $wpfDirectory 'WindowsBase.dll'), (Join-Path $wpfDirectory 'PresentationCore.dll'), (Join-Path $wpfDirectory 'PresentationFramework.dll')) | ForEach-Object { '/r:' + $_ }
 $resource = Join-Path $projectRoot 'src\BPbar\Ui\Theme.xaml'

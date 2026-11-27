@@ -6,13 +6,12 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `src/BPbar/Program.cs` | 程序入口、单实例协调、设置读写、设备枚举和电量快照。 |
-| `src/BPbar/RfcommBatteryReader.cs`、`KeyboardBatteryReader.cs` | 耳机 RFCOMM 协议及键盘 Windows 设备属性和 HID++ 读取。 |
-| `src/BPbar/BluetoothReconnect.cs` | 用户发起的蓝牙重连请求和链路确认。 |
-| `src/BPbar/TrayApp.cs`、`ConnectionBatteryRead.cs` | 托盘生命周期、刷新调度、连接变化、限次重试及缓存恢复。 |
-| `src/BPbar/DisplayModel.cs`、`TrayImage.cs` | 设备分组、显示状态、最低电量与托盘图标。 |
-| `src/BPbar/Views/`、`Ui/Theme.xaml`、`WpfWindows.cs`、`UiTheme.cs`、`TrayMenu.cs` | WPF 视图、共享主题、窗口和菜单交互。 |
-| `tests/`、`tools/` | 协议、显示与 WPF 测试，以及 PowerShell 构建和测试入口。 |
+| `src/BPbar.Core/` | 共用的 C# 源码，包括 Windows 蓝牙枚举、设备读数和重连、电量模型、限次重试及刷新状态。 |
+| `src/BPbar.Core/BatteryMonitor.cs` | 协调连接变化、定时或手动刷新、重连和设备缓存，通过回调保存数据并通知前端。 |
+| `src/BPbar/Program.cs`、`Startup.cs`、`JsonFiles.cs` | WPF 程序入口、单实例协调、诊断命令、登录启动和 .NET Framework JSON 持久化。 |
+| `src/BPbar/TrayApp.cs`、`TrayImage.cs`、`Palette.cs` | 托盘生命周期、界面定时器、托盘图标和主题配色。 |
+| `src/BPbar/Views/`、`Ui/Theme.xaml`、`WpfWindows.cs`、`UiTheme.cs`、`TrayMenu.cs` | WPF 视图、共享主题模板、窗口和菜单交互。 |
+| `tests/`、`tools/` | 协议、后端与 WPF 测试，以及 PowerShell 构建和测试入口。 |
 | `docs/`、`README.md` | 软件需求、设计实现、界面规范、历史验收和使用说明。 |
 | `app/`、`intermediates/`、`backups/`、`evidence/` | 本机程序与设置、可重建的中间文件、恢复备份及长期验证记录。 |
 
@@ -47,6 +46,6 @@
 .\tools\Test.ps1
 ```
 
-默认产物是 `app/BPbar.exe`。需要保留正在运行的版本时，给 `Build.ps1` 传入 `-OutputPath`，将校验构建放到任务的中间目录。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
+默认产物是 `app/BPbar.exe`。需要保留正在运行的版本时，给 `Build.ps1` 传入 `-OutputPath`，将校验构建放到任务的中间目录。仅验证共用代码时可以运行 `.\tools\Test.ps1 -CoreOnly`。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
 
 代码交付前检查受影响的正常入口与边界，并根据任务安排运行构建和现有测试。文档改动检查链接和说明是否与当前实现一致。交付说明列出行为变更、更新过的文档及已完成的验证。

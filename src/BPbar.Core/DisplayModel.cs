@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
 using System;
-using System.Drawing;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace BPbar
 {
     internal sealed class DeviceGroup
     {
         public string Name, Letter, Address;
-        public Color Accent;
         public DeviceValue[] Values;
         public bool Connected
         {
@@ -43,8 +40,8 @@ namespace BPbar
             string earbudAddress=BluetoothConnection.Normalize(snapshot==null ? (settings==null ? null : settings.EarbudAddress) : snapshot.EarbudAddress);
             string keyboardAddress=BluetoothConnection.Normalize(snapshot==null ? (settings==null ? null : settings.KeyboardAddress) : snapshot.KeyboardAddress);
             return new[] {
-                new DeviceGroup { Name="HUAWEI FreeClip", Letter="F", Address=earbudAddress, Accent=Color.FromArgb(65,145,246), Values=values.Take(3).ToArray() },
-                new DeviceGroup { Name="Logitech K380", Letter="K", Address=keyboardAddress, Accent=Color.FromArgb(168,117,238), Values=values.Skip(3).ToArray() }
+                new DeviceGroup { Name="HUAWEI FreeClip", Letter="F", Address=earbudAddress, Values=values.Take(3).ToArray() },
+                new DeviceGroup { Name="Logitech K380", Letter="K", Address=keyboardAddress, Values=values.Skip(3).ToArray() }
             };
         }
 
@@ -74,30 +71,5 @@ namespace BPbar
             return group.Name + " · " + group.ConnectionText + "\n" +
                 String.Join(" / ", group.Values.Select(v => v.Name + " " + BatteryText(v)));
         }
-    }
-
-    internal sealed class Palette
-    {
-        public bool Dark;
-        public Color Background, Card, Text, Muted, Border, Track, Button;
-        public static Palette For(string theme)
-        {
-            bool dark = theme == "Dark";
-            if (theme == "System")
-            {
-                try { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) dark = key != null && Convert.ToInt32(key.GetValue("AppsUseLightTheme", 1)) == 0; }
-                catch { dark = false; }
-            }
-            return dark
-                ? new Palette { Dark=true, Background=Color.FromArgb(23,26,32), Card=Color.FromArgb(34,38,46), Text=Color.FromArgb(239,242,248), Muted=Color.FromArgb(150,158,173), Border=Color.FromArgb(58,64,76), Track=Color.FromArgb(60,66,79), Button=Color.FromArgb(46,53,66) }
-                : new Palette { Background=Color.FromArgb(244,247,251), Card=Color.White, Text=Color.FromArgb(30,40,58), Muted=Color.FromArgb(110,121,139), Border=Color.FromArgb(219,226,236), Track=Color.FromArgb(229,235,242), Button=Color.FromArgb(233,239,248) };
-        }
-
-        public Color Level(int? percent, bool connected)
-        {
-            if (!connected || !percent.HasValue) return Dark ? Color.FromArgb(81,88,103) : Color.FromArgb(207,215,226);
-            return percent <= 20 ? Color.FromArgb(190,53,65) : percent <= 40 ? Color.FromArgb(157,100,16) : Color.FromArgb(24,123,86);
-        }
-
     }
 }
