@@ -1,0 +1,52 @@
+# BPbar AI 开发规范
+
+本文件适用于整个 BPbar 仓库。BPbar 是 Windows x64 蓝牙电量监控程序，使用 C#、.NET Framework 和 WPF。电量监控与工作区中的 L2HC 音频研究各自独立。
+
+## 项目结构
+
+| 路径 | 用途 |
+| --- | --- |
+| `src/BPbar/Program.cs` | 程序入口、单实例协调、设置读写、设备枚举和电量快照。 |
+| `src/BPbar/RfcommBatteryReader.cs`、`KeyboardBatteryReader.cs` | 耳机 RFCOMM 协议及键盘 Windows 设备属性和 HID++ 读取。 |
+| `src/BPbar/BluetoothReconnect.cs` | 用户发起的蓝牙重连请求和链路确认。 |
+| `src/BPbar/TrayApp.cs`、`ConnectionBatteryRead.cs` | 托盘生命周期、刷新调度、连接变化、限次重试及缓存恢复。 |
+| `src/BPbar/DisplayModel.cs`、`TrayImage.cs` | 设备分组、显示状态、最低电量与托盘图标。 |
+| `src/BPbar/Views/`、`Ui/Theme.xaml`、`WpfWindows.cs`、`UiTheme.cs`、`TrayMenu.cs` | WPF 视图、共享主题、窗口和菜单交互。 |
+| `tests/`、`tools/` | 协议、显示与 WPF 测试，以及 PowerShell 构建和测试入口。 |
+| `docs/`、`README.md` | 软件需求、设计实现、界面规范、历史验收和使用说明。 |
+| `app/`、`intermediates/`、`backups/`、`evidence/` | 本机程序与设置、可重建的中间文件、恢复备份及长期验证记录。 |
+
+按模块职责或文件用途命名，耳机和键盘的具体型号用于设备匹配、兼容性说明和测试描述。正式源码、测试和文档放在对应目录，中间文件放在 `intermediates/<任务名>/`。本机设置、生成的 EXE、设备原始记录和恢复备份保留在 Git 忽略目录中。
+
+## 开发功能与修复问题
+
+1. 开始前查看 Git 状态，阅读[需求](docs/requirements.md)、[设计与实现](docs/design-and-implementation.md)及相关代码。保留用户已有修改，对照当前需求明确改动范围和验收条件。
+2. 新功能先明确用户可见行为、边界场景和兼容性，再沿现有模块和构建入口实现。修复问题先定位可复现条件、预期行为及根因，修改负责该行为的模块。已有测试覆盖不足且能确定复现条件时，补充针对性的回归测试。
+3. 蓝牙改动应维护现有电脑连接检查，保持电量查询的只读范围。区分整台设备的连接状态、分耳状态和电量缺失。涉及连接变化时检查重试上限、断开取消和旧结果处理。涉及设置时验证现有 `settings.json` 可继续读取。
+4. 界面改动沿用 `Ui/Theme.xaml` 的共享模板和[界面设计规范](docs/ui-design/README.md)。检查受影响的面板、设置和托盘入口，并按改动范围核对深浅主题、缩放和窗口定位。
+
+## 开发时同步更新文档
+
+**新增功能或修复问题必须在同一批改动中更新相关文档。** 按实际改动选用以下位置，保留已有历史验收记录。
+
+| 改动 | 要更新的内容 |
+| --- | --- |
+| 新功能或行为变更 | 在 [requirements.md](docs/requirements.md) 写清用户行为、边界和验收条件，在 [design-and-implementation.md](docs/design-and-implementation.md) 同步受影响的模块、流程或持久化约定。 |
+| 问题修复 | 在 [design-and-implementation.md](docs/design-and-implementation.md) 记录根因、修复方式和验证结果。若影响需求、验收条件或问题状态，同步更新 [requirements.md](docs/requirements.md)。根因尚未确认时按已知现象记录。 |
+| 使用、设置或构建方式变更 | 更新 [README.md](README.md) 的相应说明。 |
+| 界面规范或交互变更 | 同步更新 [界面设计规范](docs/ui-design/README.md) 中受影响的规则，必要时更新原型。 |
+
+记录实际完成的验证范围，区分自动测试、离屏渲染、桌面实测、蓝牙实机验证和用户确认。未能验证的场景标明状态和原因。本机设备标识及原始快照保存在 `evidence/`。
+
+## 构建与验收
+
+从 BPbar 仓库根目录执行现有入口。
+
+```powershell
+.\tools\Build.ps1
+.\tools\Test.ps1
+```
+
+默认产物是 `app/BPbar.exe`。需要保留正在运行的版本时，给 `Build.ps1` 传入 `-OutputPath`，将校验构建放到任务的中间目录。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
+
+代码交付前检查受影响的正常入口与边界，并根据任务安排运行构建和现有测试。文档改动检查链接和说明是否与当前实现一致。交付说明列出行为变更、更新过的文档及已完成的验证。

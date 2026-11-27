@@ -19,6 +19,7 @@ namespace BPbar
 {
     public sealed class Settings
     {
+        internal const int MinPollSeconds = 15, MaxPollSeconds = 3600;
         public string EarbudAddress = "";
         public string KeyboardAddress = "";
         public int PollSeconds = 60;
@@ -29,9 +30,17 @@ namespace BPbar
 
         public void Normalize()
         {
-            PollSeconds = Math.Max(15, Math.Min(PollSeconds, 3600));
+            PollSeconds = Math.Max(MinPollSeconds, Math.Min(PollSeconds, MaxPollSeconds));
             if (Theme != "Light" && Theme != "Dark") Theme = "System";
             if (RemovedDeviceAddresses == null) RemovedDeviceAddresses = new string[0];
+        }
+
+        internal Settings Copy() { return (Settings)MemberwiseClone(); }
+
+        internal bool HasSamePreferences(Settings other)
+        {
+            return Theme == other.Theme && PollSeconds == other.PollSeconds
+                && HideDisconnected == other.HideDisconnected && SeparateIcons == other.SeparateIcons;
         }
     }
 
@@ -231,6 +240,21 @@ namespace BPbar
     public sealed class CatalogDevice { public string Name; public string Address; public bool Connected; }
     internal static class BluetoothCatalog
     {
+        internal static Guid FindContainer(string address)
+        {
+            using(RegistryKey root=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\BTHENUM\Dev_"+address))
+            {
+                if(root==null) return Guid.Empty;
+                foreach(string child in root.GetSubKeyNames())
+                    using(RegistryKey key=root.OpenSubKey(child))
+                    {
+                        Guid value;
+                        if(key!=null && Guid.TryParse(Convert.ToString(key.GetValue("ContainerID")),out value)) return value;
+                    }
+            }
+            return Guid.Empty;
+        }
+
         [StructLayout(LayoutKind.Sequential)] private struct Search { public int Size; [MarshalAs(UnmanagedType.Bool)] public bool Authenticated; [MarshalAs(UnmanagedType.Bool)] public bool Remembered; [MarshalAs(UnmanagedType.Bool)] public bool Unknown; [MarshalAs(UnmanagedType.Bool)] public bool Connected; [MarshalAs(UnmanagedType.Bool)] public bool Inquiry; public byte Timeout; public IntPtr Radio; }
         [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] private struct Info { public int Size; public ulong Address; public uint Class; [MarshalAs(UnmanagedType.Bool)] public bool Connected; [MarshalAs(UnmanagedType.Bool)] public bool Remembered; [MarshalAs(UnmanagedType.Bool)] public bool Authenticated; public SystemTime LastSeen; public SystemTime LastUsed; [MarshalAs(UnmanagedType.ByValTStr,SizeConst=248)] public string Name; }
         [StructLayout(LayoutKind.Sequential)] private struct SystemTime { public ushort Year,Month,DayOfWeek,Day,Hour,Minute,Second,Milliseconds; }
@@ -255,10 +279,11 @@ namespace BPbar
     {
         [STAThread] public static int Main(string[] args)
         {
+            bool listDevices=args.Contains("--devices"), readSnapshot=args.Contains("--snapshot");
             try
             {
-                if(args.Contains("--devices")) { Files.Save(Path.Combine(Files.Runtime,"devices.json"),BluetoothCatalog.List()); return 0; }
-                if(args.Contains("--snapshot"))
+                if(listDevices) { Files.Save(Path.Combine(Files.Runtime,"devices.json"),BluetoothCatalog.List()); return 0; }
+                if(readSnapshot)
                 {
                     Settings settings; try { settings=Files.Json.Deserialize<Settings>(File.ReadAllText(Files.SettingsFile)); } catch { settings=new Settings(); }
                     var snapshot=Reader.Read(settings??new Settings()); Files.Save(Path.Combine(Files.Runtime,"latest.json"),snapshot); Files.Save(Files.SettingsFile,settings); return snapshot.Values.All(x=>x.Percent.HasValue)?0:2;
@@ -281,7 +306,7 @@ namespace BPbar
                 }
                 return 0;
             }
-            catch(Exception e) { Files.Log(e.ToString()); if(!args.Contains("--snapshot")) MessageBox.Show(e.Message,"BPbar 启动失败"); return 1; }
+            catch(Exception e) { Files.Log(e.ToString()); if(!listDevices && !readSnapshot) MessageBox.Show(e.Message,"BPbar 启动失败"); return 1; }
         }
     }
 }

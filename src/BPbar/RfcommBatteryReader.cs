@@ -311,12 +311,20 @@ namespace BPbar
 
         internal static bool? Read(ulong address, out string status)
         {
+            bool paired;
+            return Read(address, out status, out paired);
+        }
+
+        internal static bool? Read(ulong address, out string status, out bool paired)
+        {
+            paired = false;
             try
             {
                 Info info = new Info { Size = Marshal.SizeOf(typeof(Info)), Address = address };
                 uint error = BluetoothGetDeviceInfo(IntPtr.Zero, ref info);
                 if (error != 0)
                 { status = "无法确认耳机已连接电脑（" + error + "），已跳过主动查询"; return null; }
+                paired = info.Authenticated;
                 status = info.Connected ? "已连接电脑" : "耳机未连接电脑，已跳过主动查询";
                 return info.Connected;
             }

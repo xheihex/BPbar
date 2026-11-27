@@ -28,6 +28,7 @@ internal static class WpfUiTests
         foreach(string mode in new[] { "Light","Dark" })
         {
             TestPanel(mode);
+            TestReconnect(mode);
             TestSettings(mode);
             TestMenu(mode);
         }
@@ -85,12 +86,69 @@ internal static class WpfUiTests
         finally { panel.AllowExit=true; panel.Close(); Pump(); }
     }
 
+    private static void TestReconnect(string mode)
+    {
+        const string earbuds="001122334455", keyboard="112233445566";
+        string clicked=null;
+        var panel=new BatteryPopup(()=>{},()=>{},g=>{},g=>clicked=g.Address);
+        var settings=new Settings { Theme=mode };
+        var states=new Dictionary<string,ReconnectStatus>();
+        Func<string,ReconnectStatus> state=address=>states.ContainsKey(address) ? states[address] : ReconnectStatus.Idle;
+        var offline=Sample(true);
+        offline.EarbudAddress=earbuds; offline.KeyboardAddress=keyboard;
+        foreach(var value in offline.Values) { value.Connected=false; value.Percent=null; }
+        try
+        {
+            panel.UpdateValues(offline,false,settings,state);
+            ShowForTest(panel);
+            var cards=Find<StackPanel>(panel,"DeviceList");
+            var earbudCard=cards.Children[0]; var keyboardCard=cards.Children[1];
+            var reconnect=Descendants(earbudCard).OfType<Button>().Single(b=>Equals(b.Content,"重新连接"));
+            check(reconnect.IsEnabled && Descendants(keyboardCard).OfType<Button>().Any(b=>Equals(b.Content,"重新连接")),
+                "reconnect "+mode+" exposes an action on each addressed offline device");
+            reconnect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(clicked==earbuds,"reconnect "+mode+" dispatches to the clicked card's Bluetooth address");
+
+            states[earbuds]=ReconnectStatus.Connecting;
+            panel.UpdateValues(offline,true,settings,state); Pump();
+            earbudCard=cards.Children[0]; keyboardCard=cards.Children[1];
+            check(Descendants(earbudCard).OfType<TextBlock>().Any(t=>t.Text=="连接中…")
+                && Descendants(earbudCard).OfType<Button>().All(b=>!b.IsEnabled)
+                && Descendants(keyboardCard).OfType<Button>().Single(b=>Equals(b.Content,"重新连接")).IsEnabled,
+                "reconnect "+mode+" shows progress and blocks duplicate actions for the selected device only");
+
+            states[keyboard]=ReconnectStatus.Failed;
+            panel.UpdateValues(offline,false,settings,state); Pump();
+            keyboardCard=cards.Children[1];
+            var failure=Descendants(keyboardCard).OfType<TextBlock>().Single(t=>t.Text=="连接失败");
+            check(Equals(failure.Foreground,panel.FindResource("DangerBrush"))
+                && Descendants(keyboardCard).OfType<Button>().Single(b=>Equals(b.Content,"重新连接")).IsEnabled,
+                "reconnect "+mode+" displays the themed failure state and allows retry");
+            SaveScales(panel.View,"panel-reconnect-"+mode.ToLowerInvariant());
+
+            states[earbuds]=ReconnectStatus.Connected;
+            panel.UpdateValues(offline,true,settings,state); Pump();
+            earbudCard=cards.Children[0];
+            check(Descendants(earbudCard).OfType<TextBlock>().Any(t=>t.Text=="已连接") && !Descendants(earbudCard).OfType<Button>().Any(),
+                "reconnect "+mode+" shows success while the battery refresh is still running");
+
+            var singleEar=Sample(true); singleEar.EarbudAddress=earbuds;
+            states.Clear();
+            panel.UpdateValues(singleEar,false,settings,state); Pump();
+            check(!Descendants(cards).OfType<Button>().Any(b=>Equals(b.Content,"重新连接")),
+                "reconnect "+mode+" excludes a connected single-ear pair");
+            panel.UpdateValues(offline,false,new Settings { Theme=mode,HideDisconnected=true },state);
+            check(cards.Children.Count==0,"reconnect "+mode+" follows the hidden disconnected setting");
+        }
+        finally { panel.AllowExit=true; panel.Close(); Pump(); }
+    }
+
     private static void TestSettings(string mode)
     {
-        bool submitted=false;
-        var window=new SettingsWindow(new Settings { Theme=mode },(next,startup)=> {
-            submitted=next.HideDisconnected && !next.SeparateIcons && next.PollSeconds==120 && next.Theme==mode; return null;
-        },false);
+        var changes=new List<Settings>();
+        var startupChanges=new List<bool>();
+        var window=new SettingsWindow(new Settings { Theme=mode },next=> { changes.Add(next); return null; },false,
+            enabled=> { startupChanges.Add(enabled); return null; });
         try
         {
             check(window.ShowInTaskbar && window.WindowStyle!=WindowStyle.None,"settings "+mode+" remains a normal desktop window");
@@ -98,9 +156,12 @@ internal static class WpfUiTests
             var theme=Find<ComboBox>(window,"ThemeChoice");
             var disconnected=Find<ComboBox>(window,"DisconnectedChoice");
             var icons=Find<ComboBox>(window,"TrayChoice");
+            var startup=Find<CheckBox>(window,"StartupToggle");
             var interval=Find<TextBox>(window,"IntervalInput");
             var error=Find<TextBlock>(window,"ErrorText");
-            var save=Find<Button>(window,"SaveButton");
+            check(window.FindPart("SaveButton")==null && window.FindPart("CancelButton")==null,
+                "settings "+mode+" has neither a save nor a cancel button");
+            check(changes.Count==0 && startupChanges.Count==0,"settings "+mode+" opens without persisting loaded values");
             check(error.Visibility==Visibility.Collapsed && error.ActualHeight<1,"settings "+mode+" has no reserved empty error row");
             check(!Descendants(window).OfType<TextBlock>().Any(x=>x.Name=="ErrorText"),"settings "+mode+" does not attach an empty error control before an error exists");
             check(!Descendants(interval).OfType<ScrollBar>().Any(),"settings "+mode+" single-line input has no unused scrollbar controls");
@@ -108,9 +169,28 @@ internal static class WpfUiTests
             check(preferences.ActualHeight>0 && theme.ActualWidth>200 && interval.ActualWidth>0,"settings "+mode+" uses measured content rows and aligned fields");
             SaveScales((FrameworkElement)window.Content,"settings-"+mode.ToLowerInvariant());
             TestDropdown(theme,mode);
-            disconnected.SelectedIndex=1; icons.SelectedIndex=1; interval.Text="120";
-            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            check(submitted,"settings "+mode+" submits the selected preferences through the existing save contract");
+            string nextTheme=mode=="Dark" ? "Light" : "Dark";
+            theme.SelectedIndex=mode=="Dark" ? 1 : 2;
+            check(changes.Count==1 && changes.Last().Theme==nextTheme && (bool)window.FindResource("IsDarkTheme")==(nextTheme=="Dark"),
+                "settings "+mode+" applies the new theme at selection time");
+            disconnected.SelectedIndex=1;
+            check(changes.Count==2 && changes.Last().HideDisconnected && changes.Last().Theme==nextTheme,
+                "settings "+mode+" applies hidden devices immediately without changing the selected theme");
+            icons.SelectedIndex=1;
+            check(changes.Count==3 && !changes.Last().SeparateIcons && changes.Last().HideDisconnected,
+                "settings "+mode+" applies the selected tray mode immediately");
+
+            startup.IsChecked=true; startup.IsChecked=false; startup.IsChecked=true; startup.IsChecked=true;
+            check(startupChanges.SequenceEqual(new[] { true,false,true }) && changes.Count==3,
+                "settings "+mode+" applies rapid startup changes in order and ignores repeated values");
+            theme.RaiseEvent(new SelectionChangedEventArgs(Selector.SelectionChangedEvent,new object[0],new object[0]));
+            check(changes.Count==3,"settings "+mode+" skips another save for the same preferences");
+
+            var more=Find<Button>(window,"IntervalMore");
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(changes.Skip(3).Select(next=>next.PollSeconds).SequenceEqual(new[] { 61,62 }) && window.IsVisible,
+                "settings "+mode+" applies each valid step immediately and keeps the window open");
         }
         finally { if(!window.IsDisposed) window.Close(); Pump(); }
     }
@@ -192,27 +272,66 @@ internal static class WpfUiTests
 
     private static void TestSettingsError()
     {
-        int saves=0;
-        var window=new SettingsWindow(new Settings { Theme="Dark" },(next,startup)=> { saves++; return "测试：保存失败"; },false);
+        int attempts=0, startupAttempts=0;
+        var applied=new List<Settings>();
+        var window=new SettingsWindow(new Settings { Theme="Dark" },next=>
+        {
+            attempts++;
+            if(next.Theme=="Light" || next.PollSeconds==61) return "测试应用失败";
+            applied.Add(next);
+            return null;
+        },false,enabled=> { startupAttempts++; return "无法更新登录后启动"; });
         try
         {
             ShowForTest(window);
             var error=Find<TextBlock>(window,"ErrorText");
             var interval=Find<TextBox>(window,"IntervalInput");
-            var save=Find<Button>(window,"SaveButton");
+            var theme=Find<ComboBox>(window,"ThemeChoice");
+            var startup=Find<CheckBox>(window,"StartupToggle");
             double before=((FrameworkElement)window.Content).ActualHeight;
-            interval.Text=""; save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            check(saves==0 && error.Visibility==Visibility.Visible && !String.IsNullOrWhiteSpace(error.Text),"invalid refresh input blocks persistence and exposes one meaningful error");
+            interval.Text=""; EnterInterval(interval); Pump();
+            check(attempts==0 && error.Visibility==Visibility.Visible && !String.IsNullOrWhiteSpace(error.Text),"invalid refresh input blocks persistence and exposes one meaningful error");
             check(((FrameworkElement)window.Content).ActualHeight>before,"error message participates in natural layout instead of covering other controls");
-            interval.Text="3601"; save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            check(saves==0,"refresh value above the supported limit cannot be saved");
-            interval.Text="60"; save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            check(saves==1 && window.IsVisible && error.Text.Contains("保存失败"),"persistence failure keeps the settings window open with the returned error");
+            interval.Text="3601"; EnterInterval(interval);
+            check(attempts==0,"refresh value above the supported limit cannot be applied");
+            Find<ComboBox>(window,"DisconnectedChoice").SelectedIndex=1;
+            check(applied.Count==1 && applied.Last().HideDisconnected && applied.Last().PollSeconds==60,
+                "invalid interval text does not block changes to another preference");
+
+            theme.SelectedIndex=1; Pump();
+            check(attempts==2 && theme.SelectedIndex==2 && (bool)window.FindResource("IsDarkTheme") && window.IsVisible
+                && error.Text=="测试应用失败","a write error restores the previously applied theme without a second write");
+            startup.IsChecked=true;
+            check(startupAttempts==1 && startup.IsChecked==false && error.Text=="无法更新登录后启动",
+                "failed startup changes restore the switch without triggering it again");
+            interval.Text="61"; EnterInterval(interval); Pump();
+            check(attempts==3 && interval.Text=="60" && error.Text=="测试应用失败",
+                "failed numeric changes restore the previous valid value");
             Save((FrameworkElement)window.Content,"settings-save-error.png",1);
-            Find<Button>(window,"CancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            check(saves==1 && !window.IsVisible,"cancel closes the draft without an extra save");
+
+            interval.Text="3"; interval.Text="36"; interval.Text="360"; interval.Text="3600";
+            check(attempts==3,"typing queues one interval update without applying partial values");
+            var frame=new DispatcherFrame();
+            var wait=new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval=TimeSpan.FromMilliseconds(500) };
+            wait.Tick+=(s,e)=> { wait.Stop(); frame.Continue=false; };
+            wait.Start(); Dispatcher.PushFrame(frame);
+            check(attempts==4 && applied.Last().PollSeconds==3600 && error.Visibility==Visibility.Collapsed,
+                "only the final interval is applied automatically after typing pauses");
+            var more=Find<Button>(window,"IntervalMore");
+            for(int i=0;i<4;i++) more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            check(attempts==4 && interval.Text=="3600","rapid clicks at the interval limit are no-ops");
+            interval.Text="120";
+            window.Close(); Pump();
+            check(attempts==5 && applied.Last().PollSeconds==120 && window.IsDisposed,
+                "closing the settings window flushes a valid pending interval");
         }
         finally { if(!window.IsDisposed) window.Close(); Pump(); }
+    }
+
+    private static void EnterInterval(TextBox interval)
+    {
+        interval.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(interval),Environment.TickCount,Key.Enter)
+            { RoutedEvent=Keyboard.PreviewKeyDownEvent });
     }
 
     private static bool AlignedLeft(FrameworkElement[] rows,FrameworkElement[] text)

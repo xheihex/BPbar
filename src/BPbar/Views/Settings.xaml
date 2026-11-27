@@ -36,9 +36,5 @@
       </Grid>
     </Border>
     <StackPanel x:Name="ErrorHost" Visibility="Collapsed"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-      <Button x:Name="CancelButton" Content="取消" MinWidth="88"/>
-      <Button x:Name="SaveButton" Content="保存设置" Style="{DynamicResource PrimaryButton}" MinWidth="104" Margin="12,0,0,0" IsDefault="True"/>
-    </StackPanel>
   </StackPanel>
 </Grid>

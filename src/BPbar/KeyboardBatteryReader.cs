@@ -9,7 +9,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace BPbar
@@ -53,7 +52,7 @@ namespace BPbar
                 result.Connected = info.fConnected;
                 if (!string.IsNullOrEmpty(info.Name)) result.Name = info.Name;
                 if (!result.Connected) { result.Status = "未连接"; return result; }
-                Guid container = FindContainer(result.Address);
+                Guid container = BluetoothCatalog.FindContainer(result.Address);
                 int? pnp = ReadPnpBattery(result.Address, container);
                 if (pnp.HasValue)
                 {
@@ -109,7 +108,7 @@ namespace BPbar
         public static string Diagnose(string address)
         {
             StringBuilder text = new StringBuilder();
-            Guid container = FindContainer(Normalize(address));
+            Guid container = BluetoothCatalog.FindContainer(Normalize(address));
             text.AppendLine("Container: " + container);
             foreach (HidEndpoint endpoint in EnumerateHid(container))
                 text.AppendLine(string.Format("usage={0:X4}:{1:X4} in={2} out={3} feature={4} path={5}",
@@ -124,20 +123,6 @@ namespace BPbar
         static string Normalize(string address)
         { return (address ?? "").Replace(":", "").Replace("-", "").Trim().ToUpperInvariant(); }
 
-        static Guid FindContainer(string address)
-        {
-            using (RegistryKey root = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\BTHENUM\Dev_" + address))
-            {
-                if (root == null) return Guid.Empty;
-                foreach (string child in root.GetSubKeyNames())
-                    using (RegistryKey key = root.OpenSubKey(child))
-                    {
-                        Guid value;
-                        if (Guid.TryParse(Convert.ToString(key.GetValue("ContainerID")), out value)) return value;
-                    }
-            }
-            return Guid.Empty;
-        }
 
         static int? ReadPnpBattery(string address, Guid container)
         {

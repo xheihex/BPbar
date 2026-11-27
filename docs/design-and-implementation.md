@@ -9,6 +9,7 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 | [Program.cs](../src/BPbar/Program.cs) | 启动与单实例协调、已知蓝牙设备枚举、设置持久化、诊断命令，以及将设备读数投影到统一快照。 |
 | [RfcommBatteryReader.cs](../src/BPbar/RfcommBatteryReader.cs) | 查询 Windows 的连接状态，通过 RFCOMM 电量通道读取耳机并解析分项报文，管理失败退避。 |
 | [KeyboardBatteryReader.cs](../src/BPbar/KeyboardBatteryReader.cs) | 读取 Windows 设备电量属性，必要时用厂商 HID++ 接口取得键盘电量档位。 |
+| [BluetoothReconnect.cs](../src/BPbar/BluetoothReconnect.cs) | 处理手动重连，向 Windows 发送目标设备的连接请求并确认链路。 |
 | [TrayApp.cs](../src/BPbar/TrayApp.cs) · [ConnectionBatteryRead.cs](../src/BPbar/ConnectionBatteryRead.cs) | 调度定时、手动和连接事件刷新，执行每次连接的限次读取，持久化被移除的卡片。 |
 | [DisplayModel.cs](../src/BPbar/DisplayModel.cs) · [TrayImage.cs](../src/BPbar/TrayImage.cs) | 分组、过滤、最低值与色阶计算，绘制完整 0–100 数字图标。 |
 | [WpfWindows.cs](../src/BPbar/WpfWindows.cs) · [TrayMenu.cs](../src/BPbar/TrayMenu.cs) · [UiTheme.cs](../src/BPbar/UiTheme.cs) | 窗口、主题和菜单交互，载入[面板](../src/BPbar/Views/BatteryPanel.xaml)、[设置](../src/BPbar/Views/Settings.xaml)与[共享模板](../src/BPbar/Ui/Theme.xaml)。 |
@@ -22,12 +23,16 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 - **重试。** 每两秒被动检查 Windows 当前连接。一次新的连接最多读取三次，前两次失败后分别等 2 秒和 4 秒。耳机收齐分耳状态标记即可结束，包括明确未上报。键盘取得电量或确认不支持时结束。断开时取消该设备的重试。常规耳机查询失败按 2、4、8、10 分钟退避，手动刷新共用退避。断开时清除退避。
 - **连接与数值独立。** 卡片标题根据已知的电脑链路显示“已连接”或“未连接”。托盘计算只取在线且确认有效的 0–100 读数，耳机只使用左右耳。隐藏模式保留尚未确定分耳状态的卡片，避免把暂时未知当成已确认断开。
 - **缓存删除。** 点击“删除”时复查电脑连接。仍可移除时把规范化地址写入 `RemovedDeviceAddresses`，面板和托盘随即更新。重新连接后移出该列表。程序只修改自己的设置文件。
+- **手动重连。** 主面板只在用户点击时发起请求。先复查目标地址的 Windows 配对及连接状态。FreeClip 按设备容器 ID 匹配经典蓝牙音频终结点，通过内核流属性请求重连。K380 向目标地址发起一次空口 HID 服务发现请求，由 Windows HID 驱动和键盘建立连接。键盘需处于可连接状态。[Windows 音频重连接口](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/kernel-streaming-considerations) · [Windows 蓝牙服务发现](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-wsalookupservicebegin-for-service-discovery)
+- **重连反馈。** 请求在后台执行，随后在约 12 秒内连续采样两次以确认连接。键盘在服务发现链路关闭后再开始采样。UI 调度器按设备地址保存当前重连状态，忽略跨越手动请求的旧连接样本。确认连上后复用新连接的电量重试流程。Windows 请求异常写入运行日志，卡片显示失败并恢复重连按钮。诊断命令 `--devices` 和 `--snapshot` 写日志并以退出码报告异常。
 
 ## 界面与持久化
 
-面板使用透明宿主和单层圆角背板，以背板描边和相邻窗口区分。电量数字用粗体 Segoe UI，真实尺寸以 DIP（设备独立像素）布局。面板按鼠标所在屏幕的工作区定位，响应窗口尺寸变化时同步重新计算原点，使隐藏或删除卡片后的边缘锚点保持一致。菜单先完成关闭，再调度可能切换焦点的命令。设置使用标准窗口，主题选择先预览，保存时持久化，取消关闭草稿。
+面板使用透明宿主和单层圆角背板，以背板描边和相邻窗口区分。电量数字用粗体 Segoe UI，真实尺寸以 DIP（设备独立像素）布局。面板按鼠标所在屏幕的工作区定位，响应窗口尺寸变化时同步重新计算原点，使隐藏或删除卡片后的边缘锚点保持一致。菜单先完成关闭，再调度可能切换焦点的命令。设置保留原生标题栏和关闭键，同一时间复用一个设置窗口。
 
 `app/settings.json` 保存设备地址、主题、断联显示、托盘模式、刷新间隔与删除缓存列表。设置通过同目录临时文件替换。登录启动使用当前用户的 Windows `Run` 项。为兼容旧版，程序保留原单实例通信对象名和旧启动项识别。诊断日志与最新快照在 `intermediates/runtime/`。
+
+切换主题、断联设备显示和托盘模式后，设置文件立即更新，面板和托盘随即重绘。登录启动开关直接更新当前用户的 Windows 启动项。刷新间隔只调整定时器，正在读取电量时用新间隔安排下一次定时刷新。所有变更在同一个 UI 线程串行处理，跳过相同选项和边界处的重复加减。文本输入合并约 250 毫秒内的连续编辑，关闭窗口或离开输入框前会立即提交有效输入。写入失败时恢复对应控件的上一个生效值，并在窗口内显示错误。
 
 ## 构建与验证
 
@@ -44,4 +49,10 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 
 新程序在真实 Windows 会话中枚举到两台设备。单次电量快照显示左耳 96%、右耳未连接、充电盒 81%、键盘 90%。`--snapshot` 返回码 `2` 对应有分项缺少读数，并已生成完整快照。启动新版前核对迁移的设置文件内容与旧版一致。新版后台运行后，再次从命令行请求设置窗口，由现有实例打开“BPbar · 设置”，实际核对了五项设置与现有的 120 秒刷新间隔。
 
-本机验证记录见 `evidence/repository-reorganization.json`。历次原始设备记录、恢复备份及运行资料均保留在本地。手机空闲断联对比和 Windows 实际重新登录仍待验证。[早期真实单耳验证](battery-ui-validation.md) · [UI 2 历史验收](ui-design/ACCEPTANCE.md)
+本机验证记录见 `evidence/repository-reorganization.json`。历次原始设备记录、恢复备份及运行资料均保留在本地。Windows 实际重新登录仍待验证。[早期真实单耳验证](battery-ui-validation.md) · [UI 2 历史验收](ui-design/ACCEPTANCE.md)
+
+手机空闲断联问题（R02）已按 2026-11-27 的用户确认标记为已解决。
+
+手动重连新增 14 项 WPF 断言，覆盖按钮目标、进度、失败可重试、成功后等待电量的状态、单耳连接与隐藏模式。深浅主题分别在 100%、125%、150%、200% 渲染。复现设备枚举结果写入失败后，诊断命令记录错误并以退出码 1 结束。真实 Windows 会话确认两台设备已配对并在线，且能按 FreeClip 的设备容器找到对应的音频控制接口。两台设备均处于连接状态，实际从断开到重新连接尚待验证。
+
+实时设置版本通过 17 项协议断言和 131 项显示及 WPF 断言。深浅主题分别在四档比例下渲染。在 Windows 会话中用隔离的配置文件验证了实时写入、主题同步、断联卡片切换、托盘模式、电量刷新定时器、关闭后保留设置和失焦时保留窗口。登录启动的即时提交和失败回退由自动测试覆盖，实际重新登录尚待验证。

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -25,6 +26,9 @@ namespace BPbar
         private readonly DispatcherTimer timer,connectionTimer;
         private readonly BluetoothLinkState earbudLink=new BluetoothLinkState();
         private readonly BluetoothLinkState keyboardLink=new BluetoothLinkState();
+        private readonly Dictionary<string,ReconnectStatus> reconnectStates=new Dictionary<string,ReconnectStatus>(StringComparer.OrdinalIgnoreCase);
+        private readonly CancellationTokenSource reconnectCancellation=new CancellationTokenSource();
+        private int reconnectRevision;
         private readonly ContextMenu menu=TrayMenu.Create();
         private readonly MenuItem refreshItem;
         private BatteryPopup popup;
@@ -77,8 +81,8 @@ namespace BPbar
         { Dispatch(()=> { Render(); if(settingsWindow!=null && !settingsWindow.IsDisposed) settingsWindow.ApplyTheme(); }); }
         private void ShowPopup()
         {
-            if(popup==null || popup.IsDisposed) { popup=new BatteryPopup(Refresh,ShowSettings,RemoveDevice); popup.ContextMenu=menu; }
-            popup.UpdateValues(snapshot,busy,settings); popup.ShowAtTray();
+            if(popup==null || popup.IsDisposed) { popup=new BatteryPopup(Refresh,ShowSettings,RemoveDevice,ReconnectDevice); popup.ContextMenu=menu; }
+            UpdatePopup(); popup.ShowAtTray();
         }
         private void ShowMenu()
         {
@@ -88,27 +92,53 @@ namespace BPbar
         }
         private void ShowSettings()
         {
-            if(popup!=null) popup.Hide(); menu.IsOpen=false;
-            if(settingsWindow==null || settingsWindow.IsDisposed) settingsWindow=new SettingsWindow(settings,ApplySettings,Startup.Enabled);
-            settingsWindow.Show(); settingsWindow.WindowState=WindowState.Normal; settingsWindow.Activate();
+            if(popup!=null) popup.Hide();
+            menu.IsOpen=false;
+            if(settingsWindow==null || settingsWindow.IsDisposed)
+            {
+                settingsWindow=new SettingsWindow(settings,ApplySettings,Startup.Enabled,ApplyStartup);
+                settingsWindow.Show();
+            }
+            settingsWindow.WindowState=WindowState.Normal;
+            settingsWindow.Activate();
         }
-        private string ApplySettings(Settings next,bool startup)
+        private string ApplySettings(Settings next)
+        {
+            if(settings.HasSamePreferences(next)) return null;
+            next.EarbudAddress=settings.EarbudAddress; next.KeyboardAddress=settings.KeyboardAddress;
+            next.RemovedDeviceAddresses=settings.RemovedDeviceAddresses;
+            try { Files.Save(Files.SettingsFile,next); }
+            catch(Exception e) { Files.Log("apply settings: "+e); return "无法应用设置："+e.Message; }
+
+            bool updateInterval=next.PollSeconds!=settings.PollSeconds;
+            bool updateDisplay=next.Theme!=settings.Theme || next.HideDisconnected!=settings.HideDisconnected
+                || next.SeparateIcons!=settings.SeparateIcons;
+            settings=next;
+            if(updateInterval)
+            {
+                bool running=timer.IsEnabled;
+                timer.Stop();
+                timer.Interval=TimeSpan.FromSeconds(settings.PollSeconds);
+                if(running) timer.Start();
+            }
+            if(updateDisplay) Render();
+            return null;
+        }
+        private static string ApplyStartup(bool enabled)
         {
             try
             {
-                next.EarbudAddress=settings.EarbudAddress; next.KeyboardAddress=settings.KeyboardAddress;
-                next.RemovedDeviceAddresses=settings.RemovedDeviceAddresses;
-                Files.Save(Files.SettingsFile,next);
-                try { if(Startup.Enabled!=startup) Startup.Set(startup); } catch { Files.Save(Files.SettingsFile,settings); throw; }
-                settings=next; timer.Interval=TimeSpan.FromSeconds(settings.PollSeconds); Render(); return null;
+                if(Startup.Enabled!=enabled) Startup.Set(enabled);
+                return null;
             }
-            catch(Exception e) { Files.Log("apply settings: "+e); return "无法保存设置："+e.Message; }
+            catch(Exception e) { Files.Log("apply startup: "+e); return "无法更新登录后启动："+e.Message; }
         }
         private void RemoveDevice(DeviceGroup requested)
         {
             if(exiting || busy || snapshot==null) return;
             var group=DisplayModel.VisibleGroups(snapshot,settings).FirstOrDefault(g=>g.Letter==requested.Letter && g.Address==requested.Address);
-            if(group==null || !group.CanRemove) return;
+            if(group==null || !group.CanRemove || IsReconnecting(group.Address)
+                || GetReconnectStatus(group.Address)==ReconnectStatus.Connected) return;
             string status;
             if(BluetoothConnection.Read(group.Address,out status)==true) { Refresh(); return; }
 
@@ -122,8 +152,78 @@ namespace BPbar
                 MessageBox.Show("无法删除设备缓存："+e.Message,"BPbar");
                 return;
             }
+            reconnectStates.Remove(group.Address);
             Render();
         }
+
+        private ReconnectStatus GetReconnectStatus(string address)
+        {
+            ReconnectStatus state;
+            return reconnectStates.TryGetValue(BluetoothConnection.Normalize(address),out state) ? state : ReconnectStatus.Idle;
+        }
+
+        private bool IsReconnecting(string address)
+        { return GetReconnectStatus(address)==ReconnectStatus.Connecting; }
+
+        private async void ReconnectDevice(DeviceGroup requested)
+        {
+            if(exiting || snapshot==null) return;
+            var group=DisplayModel.VisibleGroups(snapshot,settings)
+                .FirstOrDefault(g=>g.Letter==requested.Letter && g.Address==requested.Address);
+            if(group==null || !group.CanRemove) return;
+            ReconnectStatus state=GetReconnectStatus(group.Address);
+            if(state==ReconnectStatus.Connecting || state==ReconnectStatus.Connected) return;
+
+            reconnectStates[group.Address]=ReconnectStatus.Connecting;
+            reconnectRevision++;
+            UpdatePopup();
+            bool audioDevice=group.Letter=="F";
+            bool connected=false;
+            CancellationToken cancellation=reconnectCancellation.Token;
+            try
+            {
+                connected=await Task.Run(()=>BluetoothReconnect.TryConnect(group.Address,audioDevice,cancellation),cancellation);
+            }
+            catch(Exception e)
+            {
+                if(cancellation.IsCancellationRequested) return;
+                Files.Log("reconnect "+group.Name+": "+e.Message);
+            }
+            if(exiting) return;
+
+            reconnectRevision++;
+            string currentAddress=audioDevice ? settings.EarbudAddress : settings.KeyboardAddress;
+            if(!String.Equals(group.Address,BluetoothConnection.Normalize(currentAddress),StringComparison.OrdinalIgnoreCase))
+            {
+                reconnectStates.Remove(group.Address);
+                UpdatePopup();
+                return;
+            }
+
+            reconnectStates[group.Address]=connected ? ReconnectStatus.Connected : ReconnectStatus.Failed;
+            if(connected)
+            {
+                var link=audioDevice ? earbudLink : keyboardLink;
+                link.Observe(currentAddress,true);
+                link.ScheduleBatteryRead();
+            }
+            connectionRefreshPending=true;
+            if(busy) UpdatePopup(); else Refresh();
+        }
+
+        private bool UpdateReconnectFromLink(string address,bool? connected)
+        {
+            ReconnectStatus state=GetReconnectStatus(address);
+            if((state==ReconnectStatus.Failed && connected==true) || (state==ReconnectStatus.Connected && connected==false))
+                return reconnectStates.Remove(BluetoothConnection.Normalize(address));
+            return false;
+        }
+
+        private void UpdatePopup()
+        {
+            if(popup!=null && !popup.IsDisposed) popup.UpdateValues(snapshot,busy,settings,GetReconnectStatus);
+        }
+
         private bool RestoreCachedDevice(string address)
         {
             string normalized=BluetoothConnection.Normalize(address);
@@ -137,6 +237,8 @@ namespace BPbar
             string earbudAddress=settings.EarbudAddress, keyboardAddress=settings.KeyboardAddress;
             if(String.IsNullOrWhiteSpace(earbudAddress) && String.IsNullOrWhiteSpace(keyboardAddress)) return;
             string[] removedAtSample=settings.RemovedDeviceAddresses;
+            int revisionAtSample=reconnectRevision;
+            bool checkEarbud=!IsReconnecting(earbudAddress), checkKeyboard=!IsReconnecting(keyboardAddress);
             checkingConnections=true;
             try
             {
@@ -144,15 +246,17 @@ namespace BPbar
                 var links=await Task.Run(()=>
                 {
                     string status;
-                    return Tuple.Create(BluetoothConnection.Read(earbudAddress,out status),
-                        BluetoothConnection.Read(keyboardAddress,out status));
+                    return Tuple.Create(checkEarbud ? BluetoothConnection.Read(earbudAddress,out status) : null,
+                        checkKeyboard ? BluetoothConnection.Read(keyboardAddress,out status) : null);
                 });
-                // A sample that started before removal cannot bring the card back.
-                if(exiting || removedAtSample!=settings.RemovedDeviceAddresses) return;
+                // Ignore samples that straddle a cache removal or manual reconnect.
+                if(exiting || removedAtSample!=settings.RemovedDeviceAddresses || revisionAtSample!=reconnectRevision) return;
                 bool sameEarbud=String.Equals(settings.EarbudAddress,earbudAddress,StringComparison.OrdinalIgnoreCase);
                 bool sameKeyboard=String.Equals(settings.KeyboardAddress,keyboardAddress,StringComparison.OrdinalIgnoreCase);
-                bool earbudChanged=sameEarbud && earbudLink.Observe(earbudAddress,links.Item1);
-                bool keyboardChanged=sameKeyboard && keyboardLink.Observe(keyboardAddress,links.Item2);
+                bool earbudChanged=sameEarbud && (earbudLink.Observe(earbudAddress,links.Item1)
+                    | UpdateReconnectFromLink(earbudAddress,links.Item1));
+                bool keyboardChanged=sameKeyboard && (keyboardLink.Observe(keyboardAddress,links.Item2)
+                    | UpdateReconnectFromLink(keyboardAddress,links.Item2));
                 bool restored=sameEarbud && links.Item1==true && RestoreCachedDevice(earbudAddress);
                 restored |= sameKeyboard && links.Item2==true && RestoreCachedDevice(keyboardAddress);
                 if(!earbudChanged && !keyboardChanged && !restored) return;
@@ -175,11 +279,12 @@ namespace BPbar
         {
             if(busy || exiting) return;
             CancellationToken? earbudRetry=earbudLink.BeginPendingRead(), keyboardRetry=keyboardLink.BeginPendingRead();
+            int revisionAtSample=reconnectRevision;
             bool clearEarbudBackoff=resetEarbudBackoff;
             resetEarbudBackoff=false; connectionRefreshPending=false;
             timer.Stop();
             busy=true; refreshItem.IsEnabled=false;
-            if(popup!=null && !popup.IsDisposed) popup.UpdateValues(snapshot,true,settings);
+            UpdatePopup();
             Settings poll=new Settings { EarbudAddress=settings.EarbudAddress,KeyboardAddress=settings.KeyboardAddress };
             try
             {
@@ -190,9 +295,13 @@ namespace BPbar
                 });
                 if(exiting || (earbudRetry.HasValue && earbudRetry.Value.IsCancellationRequested)
                     || (keyboardRetry.HasValue && keyboardRetry.Value.IsCancellationRequested)) return;
+                if(revisionAtSample!=reconnectRevision && connectionRefreshPending) return;
                 snapshot=next; settings.EarbudAddress=poll.EarbudAddress; settings.KeyboardAddress=poll.KeyboardAddress;
-                if(settings.RemovedDeviceAddresses.Length!=0)
-                    foreach(DeviceGroup group in DisplayModel.Groups(next).Where(g=>g.HasComputerLink)) RestoreCachedDevice(group.Address);
+                foreach(DeviceGroup group in DisplayModel.Groups(next).Where(g=>g.HasComputerLink))
+                {
+                    if(GetReconnectStatus(group.Address)==ReconnectStatus.Connected) reconnectStates.Remove(group.Address);
+                    RestoreCachedDevice(group.Address);
+                }
                 try { Files.Save(Files.SettingsFile,settings); } catch(Exception e) { Files.Log("settings: "+e.Message); }
                 try { Files.Save(Path.Combine(Files.Runtime,"latest.json"),next); } catch(Exception e) { Files.Log("snapshot save: "+e.Message); }
                 Files.Log(String.Join(" | ",next.Values.Select(v=>v.Name+": "+DisplayModel.Percent(v.Percent)+" "+v.Status)));
@@ -228,11 +337,13 @@ namespace BPbar
                 string text=snapshot==null ? "BPbar · 正在读取" : group!=null ? "BPbar · "+DisplayModel.Tooltip(group) : "BPbar · "+summary+(details.Length==0 ? "" : "\n"+details);
                 icons[i].Text=text.Length>63 ? text.Substring(0,63) : text; icons[i].Visible=true;
             }
-            if(popup!=null && !popup.IsDisposed) popup.UpdateValues(snapshot,busy,settings);
+            UpdatePopup();
         }
         public void Dispose()
         {
             if(exiting) return; exiting=true;
+            reconnectCancellation.Cancel();
+            reconnectCancellation.Dispose();
             earbudLink.CancelBatteryRead(); keyboardLink.CancelBatteryRead();
             SystemEvents.UserPreferenceChanged-=PreferenceChanged; timer.Stop(); connectionTimer.Stop();
             showWait.Unregister(null); settingsWait.Unregister(null); showSignal.Dispose(); settingsSignal.Dispose();
