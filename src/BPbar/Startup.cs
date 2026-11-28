@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System;
 using System.IO;
+using System.Security;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -12,7 +14,16 @@ namespace BPbar
         private const string LegacyValueName = "FreeClipBattery";
         public static bool Enabled
         {
-            get { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey)) return key != null && (key.GetValue(ValueName) as string) == Command; }
+            get
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey))
+                        return key != null && (key.GetValue(ValueName) as string) == Command;
+                }
+                catch (SecurityException e) { Files.Log("read startup: " + e.Message); return false; }
+                catch (UnauthorizedAccessException e) { Files.Log("read startup: " + e.Message); return false; }
+            }
         }
         private static string Command { get { return "\"" + Application.ExecutablePath + "\" --background"; } }
         public static void MigrateLegacy()

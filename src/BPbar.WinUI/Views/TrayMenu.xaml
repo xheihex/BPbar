@@ -1,0 +1,18 @@
+<UserControl
+    x:Class="BPbar.WinUI.TrayMenu"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.ContextFlyout>
+        <MenuFlyout x:Name="Actions" ShouldConstrainToRootBounds="False"
+                    MenuFlyoutPresenterStyle="{StaticResource TrayMenuSurface}">
+            <MenuFlyoutItem x:Name="PanelItem" Text="显示电量面板" Style="{StaticResource TrayMenuItem}" />
+            <MenuFlyoutItem x:Name="RefreshItem" Text="立即刷新" Style="{StaticResource TrayMenuItem}" />
+            <MenuFlyoutItem x:Name="SettingsItem" Text="设置" Style="{StaticResource TrayMenuItem}" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem x:Name="FolderItem" Text="打开程序文件夹" Style="{StaticResource TrayMenuItem}" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem x:Name="ExitItem" Text="退出" Style="{StaticResource TrayMenuItem}" />
+        </MenuFlyout>
+    </UserControl.ContextFlyout>
+    <Grid />
+</UserControl>

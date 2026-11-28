@@ -64,11 +64,7 @@ namespace BPbar
         }
         private static System.Drawing.Point TrayOrigin(System.Windows.Forms.Screen screen,int width,int height)
         {
-            var work=screen.WorkingArea;
-            int x=work.Left>screen.Bounds.Left ? work.Left+12 : work.Right-width-12;
-            int y=work.Top>screen.Bounds.Top ? work.Top+12 : work.Bottom-height-12;
-            x=Math.Max(work.Left,Math.Min(x,work.Right-width)); y=Math.Max(work.Top,Math.Min(y,work.Bottom-height));
-            return new System.Drawing.Point(x,y);
+            return TrayPlacement.Origin(screen.Bounds, screen.WorkingArea, width, height, 12);
         }
     }
 

@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <BuildWorkDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../intermediates/winui3-redesign/'))</BuildWorkDirectory>
+    <BaseIntermediateOutputPath>$(BuildWorkDirectory)obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(BuildWorkDirectory)bin/</BaseOutputPath>
+  </PropertyGroup>
+</Project>
