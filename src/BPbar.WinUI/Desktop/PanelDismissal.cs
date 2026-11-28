@@ -16,12 +16,12 @@ internal sealed class PanelDismissal
     private readonly DispatcherQueue dispatcher;
     private readonly Action clearAnchor;
     private readonly IntPtr handle;
-    private readonly PanelInputMonitor monitor;
+    private readonly IPanelInputMonitor monitor;
     private IntPtr foregroundAtOpen;
     private int session;
     private bool showing, checkQueued, pressedOutside;
 
-    public PanelDismissal(Window window, UIElement root, FlyoutBase menu, Action clearAnchor)
+    public PanelDismissal(Window window, UIElement root, FlyoutBase menu, IPanelInputMonitor monitor, Action clearAnchor)
     {
         this.window = window;
         this.root = root;
@@ -29,7 +29,7 @@ internal sealed class PanelDismissal
         this.clearAnchor = clearAnchor;
         dispatcher = window.DispatcherQueue;
         handle = NativeWindow.Handle(window);
-        monitor = new PanelInputMonitor(OnForegroundChanged, OnPointerPressed);
+        this.monitor = monitor;
 
         root.PreviewKeyDown += OnKeyDown;
         menu.Closed += OnMenuClosed;
@@ -43,14 +43,14 @@ internal sealed class PanelDismissal
         if (menu.IsOpen) menu.Hide();
 
         // Treat the existing foreground window as the starting point if activation is denied.
-        foregroundAtOpen = PanelInputMonitor.Foreground;
+        foregroundAtOpen = monitor.Foreground;
         showing = true;
         try
         {
             position();
-            monitor.Start();
+            monitor.Start(QueueCheck, OnPointerPressed);
             NativeWindow.Activate(window);
-            OnForegroundChanged(PanelInputMonitor.Foreground);
+            QueueCheck();
         }
         catch
         {
@@ -67,16 +67,9 @@ internal sealed class PanelDismissal
         if (window.AppWindow.IsVisible) window.AppWindow.Hide();
     }
 
-    private void OnForegroundChanged(IntPtr foreground)
-    {
-        if (!showing) return;
-        if (PanelInputMonitor.IsOwnedBy(foreground, handle)) foregroundAtOpen = IntPtr.Zero;
-        QueueCheck();
-    }
-
     private void OnPointerPressed(IntPtr target)
     {
-        if (!showing || PanelInputMonitor.IsOwnedBy(target, handle)) return;
+        if (!showing || monitor.IsOwnedBy(target, handle)) return;
         pressedOutside = true;
         QueueCheck();
     }
@@ -97,8 +90,8 @@ internal sealed class PanelDismissal
 
     private bool ForegroundMovedAway()
     {
-        IntPtr foreground = PanelInputMonitor.Foreground;
-        if (PanelInputMonitor.IsOwnedBy(foreground, handle))
+        IntPtr foreground = monitor.Foreground;
+        if (monitor.IsOwnedBy(foreground, handle))
         {
             foregroundAtOpen = IntPtr.Zero;
             return false;

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 param(
     [Parameter(Mandatory)][string]$OutputFile,
-    [string]$DotNetPath
+    [string]$DotNetPath,
+    [switch]$TestSuite
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +31,7 @@ function Resolve-BuildDirectory([string]$Path) {
 
 $projectRoot = Resolve-BuildDirectory (Split-Path -Parent $PSScriptRoot)
 $work = Join-Path $projectRoot 'intermediates\winui3-redesign'
-$publish = Join-Path $work 'publish'
+$publish = Join-Path $work $(if ($TestSuite) { 'tests\publish' } else { 'publish' })
 if ($DotNetPath) {
     $sdk = (Get-Item -LiteralPath $DotNetPath).FullName
 } else {
@@ -44,7 +45,9 @@ try {
     if (-not $priorPackages) { $env:NUGET_PACKAGES = Join-Path $work 'packages' }
     Push-Location -LiteralPath (Join-Path $projectRoot 'src\BPbar.WinUI')
     try {
-        & $sdk publish BPbar.WinUI.csproj -c Release -p:Platform=x64 -p:RestoreLockedMode=true -o $publish --nologo
+        $arguments = @('publish', 'BPbar.WinUI.csproj', '-c', 'Release', '-p:Platform=x64', '-p:RestoreLockedMode=true', '-o', $publish, '--nologo')
+        if ($TestSuite) { $arguments += '-p:BPbarWinUiTests=true' }
+        & $sdk @arguments
         if ($LASTEXITCODE -ne 0) { throw "WinUI publish failed: $LASTEXITCODE" }
     } finally {
         Pop-Location

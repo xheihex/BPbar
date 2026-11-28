@@ -4,32 +4,41 @@ using System.Runtime.InteropServices;
 
 namespace BPbar.WinUI;
 
-internal sealed class PanelInputMonitor
+internal interface IPanelInputMonitor
+{
+    IntPtr Foreground { get; }
+    bool IsOwnedBy(IntPtr target, IntPtr owner);
+    void Start(Action foregroundChanged, Action<IntPtr> pointerPressed);
+    void Stop();
+}
+
+internal sealed class PanelInputMonitor : IPanelInputMonitor
 {
     private const uint SystemForeground = 0x0003, OutOfContext = 0, RootOwner = 3;
     private const int LowLevelMouse = 14;
     private const int LeftDown = 0x0201, RightDown = 0x0204, MiddleDown = 0x0207, ExtraButtonDown = 0x020B;
 
-    private readonly Action<IntPtr> foregroundChanged, pointerPressed;
     private readonly WinEventCallback foregroundCallback;
     private readonly MouseHookCallback mouseCallback;
     private IntPtr foregroundHook, mouseHook;
+    private Action foregroundChanged;
+    private Action<IntPtr> pointerPressed;
 
-    public PanelInputMonitor(Action<IntPtr> foregroundChanged, Action<IntPtr> pointerPressed)
+    public PanelInputMonitor()
     {
-        this.foregroundChanged = foregroundChanged;
-        this.pointerPressed = pointerPressed;
         foregroundCallback = OnForegroundChanged;
         mouseCallback = OnMouseEvent;
     }
 
-    public static IntPtr Foreground => GetForegroundWindow();
+    public IntPtr Foreground => GetForegroundWindow();
 
-    public static bool IsOwnedBy(IntPtr target, IntPtr owner) =>
+    public bool IsOwnedBy(IntPtr target, IntPtr owner) =>
         target != IntPtr.Zero && (target == owner || GetAncestor(target, RootOwner) == owner);
 
-    public void Start()
+    public void Start(Action foregroundChanged, Action<IntPtr> pointerPressed)
     {
+        this.foregroundChanged = foregroundChanged;
+        this.pointerPressed = pointerPressed;
         foregroundHook = SetWinEventHook(SystemForeground, SystemForeground, IntPtr.Zero,
             foregroundCallback, 0, 0, OutOfContext);
         if (foregroundHook == IntPtr.Zero) Files.Log("panel: could not subscribe to foreground changes");
@@ -57,7 +66,7 @@ internal sealed class PanelInputMonitor
 
     private void OnForegroundChanged(IntPtr hook, uint eventId, IntPtr hwnd, int objectId, int childId, uint thread, uint time)
     {
-        if (hook == foregroundHook) foregroundChanged(hwnd);
+        if (hook == foregroundHook) foregroundChanged();
     }
 
     private IntPtr OnMouseEvent(int code, IntPtr message, IntPtr data)

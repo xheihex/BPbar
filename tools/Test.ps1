@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
-param([switch]$CoreOnly)
+param([switch]$CoreOnly, [switch]$WinUI, [string]$DotNetPath)
 
 $ErrorActionPreference = 'Stop'
+if ($CoreOnly -and $WinUI) { throw 'Choose either -CoreOnly or -WinUI.' }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compilerPath)) { throw '.NET Framework C# compiler not found.' }
@@ -42,3 +43,31 @@ $arguments = @('/nologo','/target:exe','/main:DisplayTests','/platform:x64','/ut
 if ($LASTEXITCODE -ne 0) { throw "Display test compilation failed: $LASTEXITCODE" }
 & $displayExe $displayDirectory | Tee-Object -FilePath (Join-Path $displayDirectory 'results.txt')
 if ($LASTEXITCODE -ne 0) { throw "Display tests failed: $LASTEXITCODE" }
+
+if ($WinUI) {
+    $winuiDirectory = Join-Path $projectRoot 'intermediates\verification\winui'
+    $winuiExe = Join-Path $winuiDirectory 'BPbar-WinUI.exe'
+    $winuiLog = Join-Path $winuiDirectory 'results.txt'
+    & (Join-Path $PSScriptRoot 'Publish-WinUI.ps1') -TestSuite -OutputFile $winuiExe -DotNetPath $DotNetPath
+    Set-Content -LiteralPath $winuiLog -Value ''
+    $priorExtraction = $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR
+    try {
+        $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $winuiDirectory 'bundle'
+        $runner = Start-Process -FilePath $winuiExe -WorkingDirectory $winuiDirectory -WindowStyle Hidden -PassThru
+        try {
+            if (-not $runner.WaitForExit(120000)) {
+                $runner.Kill()
+                throw 'WinUI tests timed out.'
+            }
+            $results = Get-Content -LiteralPath $winuiLog -Encoding utf8
+            $results
+            if ($runner.ExitCode -ne 0 -or $results[-1] -notmatch '^WinUI assertions: ([1-9][0-9]*)/\1 passed\.$') {
+                throw "WinUI tests failed: $($runner.ExitCode)"
+            }
+        } finally {
+            $runner.Dispose()
+        }
+    } finally {
+        $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = $priorExtraction
+    }
+}

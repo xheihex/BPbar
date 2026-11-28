@@ -61,9 +61,10 @@ internal static class NativeWindow
             if (!GetWindowInfo(hwnd, ref info)) return;
         }
 
+        // GDI's rounded region drops the final right and bottom pixels at the specified bounds.
         ApplyRegion(hwnd, CreateRoundRectRgn(
             info.Client.Left - info.Window.Left, info.Client.Top - info.Window.Top,
-            info.Client.Right - info.Window.Left, info.Client.Bottom - info.Window.Top,
+            info.Client.Right - info.Window.Left + 1, info.Client.Bottom - info.Window.Top + 1,
             2 * radius, 2 * radius));
     }
 

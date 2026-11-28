@@ -31,4 +31,10 @@
     <Compile Include="../BPbar.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
     <Compile Include="../BPbar/DesktopEntry.cs;../BPbar/JsonFiles.cs;../BPbar/Palette.cs;../BPbar/Startup.cs;../BPbar/TrayIcons.cs;../BPbar/TrayImage.cs;../BPbar/TrayPlacement.cs" Link="Desktop/%(Filename)%(Extension)" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(BPbarWinUiTests)' == 'true'">
+    <StartupObject>BPbar.WinUI.WinUiTests</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BPbarWinUiTests)' == 'true'">
+    <Compile Include="../../tests/WinUiTests.cs" Link="Tests/WinUiTests.cs" />
+  </ItemGroup>
 </Project>

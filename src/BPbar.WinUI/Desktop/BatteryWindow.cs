@@ -18,7 +18,7 @@ internal sealed class BatteryWindow : Window
     private Point? trayPoint;
     private (RectInt32 Bounds, int Radius)? placement;
 
-    public BatteryWindow(BatteryView view, TrayMenu contextMenu)
+    public BatteryWindow(BatteryView view, TrayMenu contextMenu, IPanelInputMonitor input = null)
     {
         this.contextMenu = contextMenu;
         this.view = view;
@@ -28,7 +28,7 @@ internal sealed class BatteryWindow : Window
         Content = surface;
         view.ContentHeightChanged += Fit;
 
-        dismissal = new PanelDismissal(this, surface, contextMenu.Flyout, () => trayPoint = null);
+        dismissal = new PanelDismissal(this, surface, contextMenu.Flyout, input ?? new PanelInputMonitor(), () => trayPoint = null);
         NativeWindow.ConfigureTransient(this, dismissal.Hide);
     }
 
