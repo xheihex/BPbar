@@ -12,7 +12,7 @@ internal static class NativeWindow
 {
     private const int NcRenderingPolicy = 2, UseImmersiveDarkMode = 20, WindowCornerPreference = 33, BorderColor = 34;
     private const int NcRenderingDisabled = 1, DoNotRound = 1, NoBorderColor = -2;
-    private const uint NoZOrder = 0x0004, NoActivate = 0x0010, RootOwner = 3;
+    private const uint NoZOrder = 0x0004, NoActivate = 0x0010;
 
     public static void ConfigureTransient(Window window, Action hide)
     {
@@ -76,13 +76,6 @@ internal static class NativeWindow
         SetForegroundWindow(Handle(window));
     }
 
-    public static bool ForegroundMovedAway(Window window)
-    {
-        IntPtr foreground = GetForegroundWindow();
-        IntPtr hwnd = Handle(window);
-        return foreground != IntPtr.Zero && foreground != hwnd && GetAncestor(foreground, RootOwner) != hwnd;
-    }
-
     public static void SetCaptionTheme(Window window, bool dark) =>
         SetDwmAttribute(window, UseImmersiveDarkMode, dark ? 1 : 0);
 
@@ -101,7 +94,7 @@ internal static class NativeWindow
             DeleteObject(region);
     }
 
-    private static IntPtr Handle(Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
+    public static IntPtr Handle(Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
     private static void SetDwmAttribute(Window window, int attribute, int value) =>
         DwmSetWindowAttribute(Handle(window), attribute, ref value, sizeof(int));
@@ -122,10 +115,6 @@ internal static class NativeWindow
     private static extern IntPtr MonitorFromPoint(Point point, uint flags);
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")]

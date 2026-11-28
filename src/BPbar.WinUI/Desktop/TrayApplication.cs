@@ -144,14 +144,10 @@ internal sealed class TrayApplication : IDisposable
     private void RemoveDevice(DeviceGroup group)
     {
         if (monitor.RemoveDevice(group, out string error)) Render();
-        else if (error != null) panel.View.ShowError(error);
+        else if (error != null) panel.ShowError(error);
     }
 
-    private void UpdatePanel()
-    {
-        panel.View.Update(monitor.Snapshot, monitor.IsRefreshing, monitor.Settings, monitor.GetReconnectStatus);
-        panel.Fit();
-    }
+    private void UpdatePanel() => panel.Update(monitor.Snapshot, monitor.IsRefreshing, monitor.Settings, monitor.GetReconnectStatus);
 
     private void Render()
     {

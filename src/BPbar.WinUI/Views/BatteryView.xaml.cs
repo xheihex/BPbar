@@ -23,7 +23,6 @@ public sealed partial class BatteryView : UserControl
 
     internal void Update(Snapshot snapshot, bool refreshing, Settings preferences, Func<string, ReconnectStatus> reconnectStatus)
     {
-        RequestedTheme = UiTheme.For(preferences.Theme);
         DeviceGroup[] groups = DisplayModel.VisibleGroups(snapshot, preferences);
         UpdateCard(Earbuds, groups.FirstOrDefault(group => group.Letter == "F"));
         UpdateCard(Keyboard, groups.FirstOrDefault(group => group.Letter == "K"));
