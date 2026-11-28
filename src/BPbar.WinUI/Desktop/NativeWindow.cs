@@ -10,7 +10,8 @@ namespace BPbar.WinUI;
 
 internal static class NativeWindow
 {
-    private const int NcRenderingPolicy = 2, UseImmersiveDarkMode = 20, WindowCornerPreference = 33, BorderColor = 34;
+    private const int NcRenderingPolicy = 2, TransitionsForcedDisabled = 3, Cloak = 13, UseImmersiveDarkMode = 20;
+    private const int WindowCornerPreference = 33, BorderColor = 34;
     private const int NcRenderingDisabled = 1, DoNotRound = 1, NoBorderColor = -2;
     private const uint NoZOrder = 0x0004, NoActivate = 0x0010;
 
@@ -71,6 +72,12 @@ internal static class NativeWindow
     public static void ClipMenuAnchor(Window window) =>
         ApplyRegion(Handle(window), CreateRectRgn(0, 0, 0, 0));
 
+    public static void DisableTransitions(Window window) =>
+        SetDwmAttribute(window, TransitionsForcedDisabled, 1);
+
+    public static bool TrySetCloaked(Window window, bool cloaked) =>
+        SetDwmAttribute(window, Cloak, cloaked ? 1 : 0) == 0;
+
     public static void Activate(Window window)
     {
         window.Activate();
@@ -97,7 +104,7 @@ internal static class NativeWindow
 
     public static IntPtr Handle(Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
-    private static void SetDwmAttribute(Window window, int attribute, int value) =>
+    private static int SetDwmAttribute(Window window, int attribute, int value) =>
         DwmSetWindowAttribute(Handle(window), attribute, ref value, sizeof(int));
 
     [StructLayout(LayoutKind.Sequential)]

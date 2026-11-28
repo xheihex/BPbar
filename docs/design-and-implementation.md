@@ -17,7 +17,8 @@ BPbar 1.3.0 提供 WinUI 3 版与 WPF 参考版。WinUI 3 版以 .NET 10 构建 
 | [WpfWindows.cs](../src/BPbar/WpfWindows.cs) · [TrayMenu.cs](../src/BPbar/TrayMenu.cs) · [UiTheme.cs](../src/BPbar/UiTheme.cs) | 窗口、主题和菜单交互，载入[面板](../src/BPbar/Views/BatteryPanel.xaml)、[设置](../src/BPbar/Views/Settings.xaml)与[共享模板](../src/BPbar/Ui/Theme.xaml)。 |
 | [WinUI App](../src/BPbar.WinUI/App.xaml.cs) · [TrayApplication.cs](../src/BPbar.WinUI/Desktop/TrayApplication.cs) | 使用 WinUI 调度队列连接单实例入口、共用监控、托盘、设置和窗口。 |
 | [WinUI 视图](../src/BPbar.WinUI/Views) · [Theme.xaml](../src/BPbar.WinUI/Ui/Theme.xaml) | 电量读数使用原生 ProgressBar，设置使用 ToggleSwitch、ComboBox、输入框与 InfoBar，右键菜单使用 MenuFlyout。 |
-| [BatteryWindow.cs](../src/BPbar.WinUI/Desktop/BatteryWindow.cs) · [PanelDismissal.cs](../src/BPbar.WinUI/Desktop/PanelDismissal.cs) · [PanelInputMonitor.cs](../src/BPbar.WinUI/Desktop/PanelInputMonitor.cs) | 窗口宿主管理位置与布局，控制器管理展开、失焦、外部点击、Esc 及监听生命周期。 |
+| [BatteryWindow.cs](../src/BPbar.WinUI/Desktop/BatteryWindow.cs) · [PanelPresentation.cs](../src/BPbar.WinUI/Desktop/PanelPresentation.cs) | 窗口宿主管理位置与布局。呈现模块管理后台预热、等待首帧和显露窗口。 |
+| [PanelDismissal.cs](../src/BPbar.WinUI/Desktop/PanelDismissal.cs) · [PanelInputMonitor.cs](../src/BPbar.WinUI/Desktop/PanelInputMonitor.cs) | 管理打开会话、失焦、外部点击、Esc 及监听生命周期。 |
 
 `src/BPbar.Core/` 是按源码引用的共用层。两种构建都将共用代码和各自的桌面入口编译进单独的 EXE。前端在具有同步上下文的同一线程上调用 `BatteryMonitor` 并接收其通知，设备查询在线程池执行。前端负责定时触发刷新和连接检查，并在收到完成通知后安排下一次定时刷新。仅验证共用层时，`.\tools\Test.ps1 -CoreOnly` 独立编译并运行协议和后端测试。
 
@@ -39,11 +40,23 @@ BPbar 1.3.0 提供 WinUI 3 版与 WPF 参考版。WinUI 3 版以 .NET 10 构建 
 
 WinUI 面板的内容与外层窗口分开。面板宿主按工作区、显示器比例和 XAML 所需高度计算客户区位置。圆角裁剪覆盖完整客户区，本轮验收修正了 GDI 圆角区域在右侧和底部少覆盖的像素。
 
-面板首次打开时，Windows 可能仍让原窗口保持前台。旧版仅在 WinUI 窗口发出失焦通知时检查状态，因此这条路径会漏掉随后的窗口切换。现在控制器从打开时的实际前台窗口开始跟踪，统一检查系统前台通知和鼠标按下目标。前台判断延后到窗口和菜单焦点稳定后执行，拥有同一面板宿主的弹层视为面板内部。收起或销毁窗口时立即撤销监听，并淘汰上次展开留下的待执行检查。[WinUI 3 验收](ui-design/WINUI-ACCEPTANCE.md)
+WinUI 托盘实例空闲时在 DWM 隐藏状态下预合成电量面板，随后收起宿主窗口。唤出时重新核对目标工作区、缩放和内容高度。在目标位置、裁剪半径及原生窗口实际位置和大小一致时，复用窗口布局与圆角区域。电量读取继续在后台进行，面板显示内存中的电量结果。
+
+`PanelPresentation` 使用通用 XAML 根和窗口客户端尺寸。每次从隐藏状态唤出时，窗口先在 DWM 隐藏状态下合成，收到 `CompositionTarget.Rendered` 且根布局尺寸匹配后才显露并激活。平台无法隐藏合成时采用常规激活。合成器未发送回调时，250 毫秒的一次性兜底会完成显示。主面板省去系统窗口过渡，各设备卡片可独立更新布局。[DWM 窗口属性](https://learn.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute) · [WinUI 渲染完成事件](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.media.compositiontarget.rendered)
+
+增加控件或调整布局时，在面板视图和共享主题中实现，继续使用窗口宿主的首帧呈现和收起模块。首帧耗时与实际控件和数据有关。耗时内容可先展示已有数据或占位，再在后台准备完成后更新。面板回归使用生产模板，覆盖预热、首帧等待、取消、再次唤出及失焦收起。[面板回归](../tests/WinUiTests.cs)
+
+面板首次打开时，Windows 可能仍让原窗口保持前台。控制器从打开时的实际前台窗口开始跟踪，统一检查系统前台通知和鼠标按下目标。窗口显露前复查打开会话，等待首帧时的外部点击和前台切换可取消本次呈现。窗口和菜单焦点稳定后继续检查，拥有同一面板宿主的弹层视为面板内部。收起或销毁窗口时立即撤销输入监听，取消首帧等待，并淘汰上次展开留下的待执行检查。[WinUI 3 验收](ui-design/WINUI-ACCEPTANCE.md)
 
 `app/settings.json` 保存设备地址、主题、断联显示、托盘模式、刷新间隔与删除缓存列表。设置通过同目录临时文件替换。登录启动使用当前用户的 Windows `Run` 项。为兼容旧版，程序保留原单实例通信对象名和旧启动项识别。诊断日志与最新快照在应用目录上一级的 `intermediates/runtime/`。WinUI 自包含版本以实际 EXE 的启动目录定位 `settings.json`，便于和 WPF 版本共用原设置文件。
 
 切换主题、断联设备显示和托盘模式后，设置文件立即更新，面板和托盘随即重绘。登录启动开关直接更新当前用户的 Windows 启动项。刷新间隔只调整定时器，正在读取电量时用新间隔安排下一次定时刷新。所有变更在同一个 UI 线程串行处理，跳过相同选项和边界处的重复加减。文本输入合并约 250 毫秒内的连续编辑，关闭窗口或离开输入框前会立即提交有效输入。写入失败时恢复对应控件的上一个生效值，并在窗口内显示错误。
+
+WinUI 默认 `TextBox` 模板把编辑区拉伸到字段高度，文字从顶部内边距处开始绘制。`CenteredTextBox` 在应用原生模板时把字段的 `VerticalContentAlignment` 传给编辑区域。`IntervalField` 使用现有 Segoe UI 数字字体并清零垂直内边距。清除、输入焦点与编辑操作沿用原生行为。
+
+旧 WinUI 设置下拉的实际 `PopupBorder.CornerRadius` 为零。三个设置字段共用 `SettingsChoice` 模板，弹层直接应用 `CardSurface` 的圆角及描边，保留滑动容器与选项模板。原生 `ComboBox` 负责浮层定位、阴影、可访问性和提交时机。[WinUI 下拉控件](https://learn.microsoft.com/windows/apps/design/controls/combo-box) · [设置控件](ui-design/README.md#设置控件) · [验收记录](ui-design/WINUI-ACCEPTANCE.md)
+
+设置下拉的字段、浮层、选中底色与短竖条共用主题资源。收起和展开态的文字水平内缩量均为 16 DIP。浮层的垂直留白由 `ItemsPresenter.Margin` 提供，WinUI 在计算选中行位置时会计入它。选中底色和竖条绑定 `ComboBoxItem.IsSelected`，悬停、按压及焦点反馈由控件模板另外处理。这样方向键移动时仍可辨认已应用的选项。[WinUI 浮层布局实现](https://github.com/microsoft/microsoft-ui-xaml/blob/main/dxaml/xcp/dxaml/lib/ComboBox_Partial.cpp)
 
 鼠标点击也会让控件获得键盘焦点，原模板的焦点触发器因此会高亮边框。共享模板现在使用在键盘导航时显示的虚线焦点样式，控件普通边框也适用于选项列表展开时。[WPF 焦点视觉样式](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/styling-for-focus-in-controls-and-focusvisualstyle)
 

@@ -60,6 +60,7 @@ internal sealed class WinUiTests : App
                 await Run(() => VerifyPanel(theme));
                 await Run(() => VerifySettingsAndMenu(theme));
             }
+            await Run(VerifyPresentationFallback);
             VerifyPlacement();
         }
         finally
@@ -92,9 +93,18 @@ internal sealed class WinUiTests : App
         try
         {
             panel.Update(null, true, prefs, _ => ReconnectStatus.Idle);
-            panel.ShowAtTray(cursor);
+            panel.WarmUp(cursor);
+            Check(!IsPanelVisible(panel) && !input.IsListening,
+                theme + " panel warm-up composes out of view with no dismissal listener");
             await Settle();
-            Check(Part<TextBlock>(view, "UpdatedText").Text == "等待首次读取" && !Part<Button>(view, "RefreshButton").IsEnabled,
+            Check(view.IsLoaded && view.ActualWidth > 0 && view.ActualHeight > 0 && !panel.AppWindow.IsVisible,
+                theme + " precomposed content stays loaded after the warm-up window is hidden");
+            panel.ShowAtTray(cursor);
+            Check(!IsPanelVisible(panel) && input.IsListening,
+                theme + " the panel remains cloaked while waiting for its content frame");
+            await Settle();
+            Check(IsPanelVisible(panel) && Part<TextBlock>(view, "UpdatedText").Text == "等待首次读取" &&
+                  !Part<Button>(view, "RefreshButton").IsEnabled,
                 theme + " initial read shows pending state and disables refresh");
 
             Update();
@@ -173,9 +183,12 @@ internal sealed class WinUiTests : App
             Check(!panel.AppWindow.IsVisible && !menu.Flyout.IsOpen && !input.IsListening,
                 theme + " simulated outside foreground transfer dismisses both surfaces and stops listening");
 
+            var expectedPosition = panel.AppWindow.Position;
+            panel.AppWindow.Move(new Windows.Graphics.PointInt32(expectedPosition.X + 8, expectedPosition.Y));
             panel.ShowAtTray(cursor);
             await Settle();
-            Check(panel.AppWindow.IsVisible, theme + " the same panel can reopen while the original window retains foreground");
+            Check(panel.AppWindow.IsVisible && panel.AppWindow.Position.Equals(expectedPosition),
+                theme + " reopening restores the tray anchor after the hidden window moved");
             input.Press(hwnd);
             await Settle();
             Check(panel.AppWindow.IsVisible, theme + " a click within the panel keeps it open");
@@ -186,6 +199,19 @@ internal sealed class WinUiTests : App
             input.Press(new IntPtr(4));
             await Settle();
             Check(!panel.AppWindow.IsVisible && !input.IsListening, theme + " an outside click dismisses without a foreground change");
+
+            panel.ShowAtTray(cursor);
+            input.Press(hwnd);
+            await Settle();
+            Check(!panel.AppWindow.IsVisible && !input.IsListening,
+                theme + " an outside press cancels a pending reveal even over the cloaked panel's bounds");
+
+            panel.ShowAtTray(cursor);
+            panel.Hide();
+            panel.ShowAtTray(cursor);
+            await Settle();
+            Check(IsPanelVisible(panel) && input.IsListening,
+                theme + " a new request opens normally after a canceled frame wait");
         }
         finally
         {
@@ -194,9 +220,38 @@ internal sealed class WinUiTests : App
         }
     }
 
+    private static async Task VerifyPresentationFallback()
+    {
+        var root = new Grid { Visibility = Visibility.Collapsed };
+        var window = new Window { Content = root };
+        var presentation = new PanelPresentation(window, root);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            presentation.PrepareToShow(() => { }, () =>
+            {
+                presentation.Reveal();
+                ready.TrySetResult();
+            });
+            bool startedCloaked = window.AppWindow.IsVisible && !IsPanelVisible(window) && !ready.Task.IsCompleted;
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Check(startedCloaked && root.ActualWidth == 0 && IsPanelVisible(window),
+                "the bounded fallback reveals a window when no content frame is ready");
+        }
+        finally
+        {
+            presentation.Hide();
+            window.Close();
+        }
+    }
+
+    private static bool IsPanelVisible(Window window) =>
+        window.AppWindow.IsVisible && DwmGetWindowAttribute(NativeWindow.Handle(window), 14, out int state, sizeof(int)) == 0 &&
+        state == 0;
+
     private static async Task VerifySettingsAndMenu(string theme)
     {
-        var prefs = new Settings { Theme = theme };
+        var prefs = new Settings { Theme = theme, PollSeconds = 120 };
         int saves = 0, startupWrites = 0, commands = 0;
         bool failSave = false, failStartup = false;
         var settings = new SettingsWindow(prefs, next =>
@@ -218,27 +273,72 @@ internal sealed class WinUiTests : App
             await Settle();
             var view = (SettingsView)((ScrollViewer)settings.Content).Content;
             var themeChoice = Part<ComboBox>(view, "ThemeChoice");
+            var disconnectedChoice = Part<ComboBox>(view, "DisconnectedChoice");
+            var trayChoice = Part<ComboBox>(view, "TrayChoice");
             var interval = Part<TextBox>(view, "IntervalInput");
+            var less = Part<Button>(view, "IntervalLess");
+            var more = Part<Button>(view, "IntervalMore");
             var error = Part<InfoBar>(view, "ErrorBar");
             Check(settings.AppWindow.IsShownInSwitchers && settings.Title == "BPbar · 设置" && view.ActualTheme == UiTheme.For(theme) &&
                   !error.IsOpen && error.Visibility == Visibility.Collapsed && saves == 0 && startupWrites == 0,
                 theme + " settings load a normal window with no unsolicited writes or error space");
 
+            var viewport = Descendants(interval).OfType<ScrollViewer>().Single(child => child.Name == "ContentElement");
+            double CenterY(FrameworkElement element) => element.TransformToVisual(view).TransformPoint(
+                new Windows.Foundation.Point(0, element.ActualHeight / 2)).Y;
+            double midline = CenterY(interval);
+            Check(viewport.VerticalAlignment == VerticalAlignment.Center && viewport.Padding.Top == 0 && viewport.Padding.Bottom == 0 &&
+                  Math.Abs(midline - CenterY(viewport)) <= 1 && Math.Abs(midline - CenterY(less)) <= 1 &&
+                  Math.Abs(midline - CenterY(more)) <= 1 && interval.ActualHeight == less.ActualHeight &&
+                  interval.ActualHeight == more.ActualHeight,
+                theme + " the number editor is vertically centered at the step-button height");
+
             await SaveScales(view, "settings-" + theme.ToLowerInvariant());
-            themeChoice.IsDropDownOpen = true;
-            await Settle();
-            var choices = Enumerable.Range(0, themeChoice.Items.Count).Select(i => (ComboBoxItem)themeChoice.ContainerFromIndex(i)).ToArray();
-            var checks = choices.Select(choice => Descendants(choice).OfType<FontIcon>().Single(icon => icon.Name == "Check")).ToArray();
-            Check(choices.All(choice => choice.ActualWidth > 150 && choice.ActualHeight >= 36) &&
-                  checks.Count(mark => mark.Opacity == 1) == 1 &&
-                  themeChoice.SelectionChangedTrigger == ComboBoxSelectionChangedTrigger.Committed,
-                theme + " dropdown uses full rows, one separate checkmark and committed selection");
-            await SavePreview(OpenPopup(view).Child, "dropdown-" + theme.ToLowerInvariant(), 100);
-            themeChoice.IsDropDownOpen = false;
-            await Settle();
+            double fieldsRight = more.TransformToVisual(view).TransformPoint(new Windows.Foundation.Point(more.ActualWidth, 0)).X;
+            foreach (var choice in new[] { themeChoice, disconnectedChoice, trayChoice })
+            {
+                var value = Descendants(choice).OfType<ContentPresenter>().Single(part => part.Name == "ContentPresenter");
+                var valueCenter = value.TransformToVisual(choice).TransformPoint(
+                    new Windows.Foundation.Point(0, value.ActualHeight / 2));
+                var fieldOrigin = choice.TransformToVisual(view).TransformPoint(new Windows.Foundation.Point(0, 0));
+                choice.IsDropDownOpen = true;
+                await Settle();
+                var popup = OpenPopup(view);
+                var surface = Descendants(popup.Child).Prepend(popup.Child).OfType<Border>()
+                    .Single(border => border.Name == "PopupBorder");
+                var scroll = (ScrollViewer)surface.Child;
+                Check(surface.CornerRadius.Equals(new CornerRadius(10)) && surface.BorderThickness.Equals(new Thickness(1)) &&
+                      Math.Abs(surface.ActualWidth - choice.ActualWidth) <= 1 && Math.Abs(popup.HorizontalOffset) <= 1 &&
+                      Math.Abs(fieldOrigin.X + choice.ActualWidth - fieldsRight) <= 1,
+                    $"{theme} {choice.Name} opens a rounded popup over the right-aligned field");
+
+                var rows = Enumerable.Range(0, choice.Items.Count).Select(i => (ComboBoxItem)choice.ContainerFromIndex(i)).ToArray();
+                var selectedLabel = Descendants(rows[choice.SelectedIndex]).OfType<ContentPresenter>()
+                    .Single(part => part.Name == "Label");
+                var optionCenter = selectedLabel.TransformToVisual(surface).TransformPoint(
+                    new Windows.Foundation.Point(0, selectedLabel.ActualHeight / 2));
+                double textDeltaX = popup.HorizontalOffset + optionCenter.X - valueCenter.X;
+                double textDeltaY = popup.VerticalOffset + optionCenter.Y - valueCenter.Y;
+                log.WriteLine($"CHOICE {theme} {choice.Name}: text delta {textDeltaX:F1}, {textDeltaY:F1} DIP");
+                Check(Math.Abs(textDeltaX) <= 1.6 && Math.Abs(textDeltaY) <= 1.6,
+                    $"{theme} {choice.Name} opens with the selected text aligned to the closed value");
+                var indicators = rows.Select(row => Descendants(row).OfType<Border>()
+                    .Single(part => part.Name == "SelectionIndicator"));
+                var fills = rows.Select(row => Descendants(row).OfType<Border>()
+                    .Single(part => part.Name == "SelectionFill"));
+                Check(rows.All(row => Math.Abs(row.ActualWidth - scroll.ActualWidth) <= 1 && row.ActualHeight >= 36) &&
+                      indicators.Zip(rows).All(pair => (pair.First.Visibility == Visibility.Visible) == pair.Second.IsSelected) &&
+                      fills.Zip(rows).All(pair => (pair.First.Visibility == Visibility.Visible) == pair.Second.IsSelected) &&
+                      rows.Count(row => row.IsSelected) == 1 && rows[choice.SelectedIndex].IsSelected &&
+                      choice.SelectionChangedTrigger == ComboBoxSelectionChangedTrigger.Committed && saves == 0,
+                    $"{theme} {choice.Name} keeps full-width rows and marks only the applied selection");
+                if (choice == themeChoice) await SaveScales(surface, "dropdown-" + theme.ToLowerInvariant());
+                choice.IsDropDownOpen = false;
+                await Settle();
+            }
             themeChoice.SelectedIndex = theme == "Light" ? 2 : 1;
-            Part<ComboBox>(view, "DisconnectedChoice").SelectedIndex = 1;
-            Part<ComboBox>(view, "TrayChoice").SelectedIndex = 1;
+            disconnectedChoice.SelectedIndex = 1;
+            trayChoice.SelectedIndex = 1;
             Check(saves == 3 && prefs.Theme != theme && prefs.HideDisconnected && !prefs.SeparateIcons,
                 theme + " theme, hidden devices and tray mode apply independently");
             themeChoice.SelectedIndex = themeChoice.SelectedIndex;
@@ -255,9 +355,9 @@ internal sealed class WinUiTests : App
 
             interval.Text = "14";
             view.FlushIntervalEdit();
-            Check(prefs.PollSeconds == 60 && error.IsOpen, theme + " invalid interval preserves the applied value");
-            await Click(Part<Button>(view, "IntervalMore"));
-            Check(prefs.PollSeconds == 61 && !error.IsOpen, theme + " plus steps from the previous valid value and clears the error");
+            Check(prefs.PollSeconds == 120 && error.IsOpen, theme + " invalid interval preserves the applied value");
+            await Click(more);
+            Check(prefs.PollSeconds == 121 && !error.IsOpen, theme + " plus steps from the previous valid value and clears the error");
             interval.Text = "1";
             interval.Text = "120";
             await Task.Delay(450);
@@ -436,6 +536,8 @@ internal sealed class WinUiTests : App
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")]

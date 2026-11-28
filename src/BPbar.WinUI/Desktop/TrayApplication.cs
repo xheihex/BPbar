@@ -55,6 +55,12 @@ internal sealed class TrayApplication : IDisposable
         if (openSettings) ShowSettings();
         else if (!background) ShowPanel();
         monitor.Start();
+        dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (exiting) return;
+            try { panel.WarmUp(Forms.Cursor.Position); }
+            catch (Exception e) { Files.Log("panel warm-up: " + e.Message); }
+        });
     }
 
     private TrayMenu CreateMenu() => new(ShowPanel, monitor.Refresh, ShowSettings, OpenFolder, Exit);

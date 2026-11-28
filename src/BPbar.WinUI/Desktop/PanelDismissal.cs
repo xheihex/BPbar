@@ -17,11 +17,13 @@ internal sealed class PanelDismissal
     private readonly Action clearAnchor;
     private readonly IntPtr handle;
     private readonly IPanelInputMonitor monitor;
+    private readonly PanelPresentation presentation;
     private IntPtr foregroundAtOpen;
     private int session;
     private bool showing, checkQueued, pressedOutside;
 
-    public PanelDismissal(Window window, UIElement root, FlyoutBase menu, IPanelInputMonitor monitor, Action clearAnchor)
+    public PanelDismissal(Window window, UIElement root, FlyoutBase menu, IPanelInputMonitor monitor,
+        PanelPresentation presentation, Action clearAnchor)
     {
         this.window = window;
         this.root = root;
@@ -30,6 +32,7 @@ internal sealed class PanelDismissal
         dispatcher = window.DispatcherQueue;
         handle = NativeWindow.Handle(window);
         this.monitor = monitor;
+        this.presentation = presentation;
 
         root.PreviewKeyDown += OnKeyDown;
         menu.Closed += OnMenuClosed;
@@ -47,10 +50,9 @@ internal sealed class PanelDismissal
         showing = true;
         try
         {
-            position();
             monitor.Start(QueueCheck, OnPointerPressed);
-            NativeWindow.Activate(window);
-            QueueCheck();
+            int current = session;
+            presentation.PrepareToShow(position, () => Reveal(current));
         }
         catch
         {
@@ -64,12 +66,33 @@ internal sealed class PanelDismissal
         StopSession();
         clearAnchor();
         if (menu.IsOpen) menu.Hide();
-        if (window.AppWindow.IsVisible) window.AppWindow.Hide();
+        presentation.Hide();
+    }
+
+    private void Reveal(int current)
+    {
+        if (!showing || current != session) return;
+        if (pressedOutside || ForegroundMovedAway())
+        {
+            Hide();
+            return;
+        }
+
+        try
+        {
+            if (presentation.Reveal()) QueueCheck();
+            else Hide();
+        }
+        catch
+        {
+            Hide();
+            throw;
+        }
     }
 
     private void OnPointerPressed(IntPtr target)
     {
-        if (!showing || monitor.IsOwnedBy(target, handle)) return;
+        if (!showing || (presentation.IsVisible && monitor.IsOwnedBy(target, handle))) return;
         pressedOutside = true;
         QueueCheck();
     }

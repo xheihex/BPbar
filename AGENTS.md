@@ -8,7 +8,7 @@
 | --- | --- |
 | `src/BPbar.Core/` | 共用的 C# 源码，包括 Windows 蓝牙枚举、设备读数和重连、电量模型、限次重试及刷新状态。 |
 | `src/BPbar.Core/BatteryMonitor.cs` | 协调连接变化、定时或手动刷新、重连和设备缓存，通过回调保存数据并通知前端。 |
-| `src/BPbar.WinUI/` | WinUI 3 界面和窗口宿主，含主题资源、面板收起控制器、设置窗口和原生菜单。 |
+| `src/BPbar.WinUI/` | WinUI 3 界面和窗口宿主，含主题资源、面板首帧呈现与失焦收起模块、设置窗口和原生菜单。 |
 | `src/BPbar/Program.cs`、`DesktopEntry.cs`、`Startup.cs`、`JsonFiles.cs` | WPF 程序入口、共用的单实例协调与诊断命令、登录启动和 JSON 持久化。 |
 | `src/BPbar/TrayApp.cs`、`TrayImage.cs`、`Palette.cs` | 托盘生命周期、界面定时器、托盘图标和主题配色。 |
 | `src/BPbar/Views/`、`Ui/Theme.xaml`、`WpfWindows.cs`、`UiTheme.cs`、`TrayMenu.cs` | WPF 视图、共享主题模板、窗口和菜单交互。 |

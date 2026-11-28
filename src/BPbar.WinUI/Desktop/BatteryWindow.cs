@@ -14,9 +14,10 @@ internal sealed class BatteryWindow : Window
     private readonly TrayMenu contextMenu;
     private readonly BatteryView view;
     private readonly Grid surface;
+    private readonly PanelPresentation presentation;
     private readonly PanelDismissal dismissal;
     private Point? trayPoint;
-    private (RectInt32 Bounds, int Radius)? placement;
+    private (RectInt32 Bounds, int Radius, PointInt32 Position, SizeInt32 Size)? placement;
 
     public BatteryWindow(BatteryView view, TrayMenu contextMenu, IPanelInputMonitor input = null)
     {
@@ -28,16 +29,19 @@ internal sealed class BatteryWindow : Window
         Content = surface;
         view.ContentHeightChanged += Fit;
 
-        dismissal = new PanelDismissal(this, surface, contextMenu.Flyout, input ?? new PanelInputMonitor(), () => trayPoint = null);
-        NativeWindow.ConfigureTransient(this, dismissal.Hide);
+        NativeWindow.ConfigureTransient(this, Hide);
+        presentation = new PanelPresentation(this, surface);
+        dismissal = new PanelDismissal(this, surface, contextMenu.Flyout, input ?? new PanelInputMonitor(),
+            presentation, () => trayPoint = null);
     }
 
     public bool CanRefresh { set => contextMenu.CanRefresh = value; }
 
+    public void WarmUp(Point point) => presentation.WarmUp(() => FitAt(point));
+
     public void ShowAtTray(Point point) => dismissal.Show(() =>
     {
         trayPoint = point;
-        placement = null;
         Fit();
     });
 
@@ -54,8 +58,11 @@ internal sealed class BatteryWindow : Window
 
     private void Fit()
     {
-        if (!trayPoint.HasValue) return;
-        Point point = trayPoint.Value;
+        if (trayPoint is { } point) FitAt(point);
+    }
+
+    private void FitAt(Point point)
+    {
         Screen screen = Screen.FromPoint(point);
         Rectangle work = screen.WorkingArea;
         double scale = NativeWindow.ScaleAt(point);
@@ -69,8 +76,9 @@ internal sealed class BatteryWindow : Window
         var bounds = new RectInt32(location.X, location.Y, width, height);
         var corner = (CornerRadius)Application.Current.Resources["CardRadius"];
         int radius = NativeWindow.Pixels(corner.TopLeft, scale);
-        if (placement.HasValue && placement.Value.Equals((bounds, radius))) return;
+        if (placement is { } previous && previous.Bounds.Equals(bounds) && previous.Radius == radius &&
+            previous.Position.Equals(AppWindow.Position) && previous.Size.Equals(AppWindow.Size)) return;
         NativeWindow.PlacePanel(this, bounds, radius);
-        placement = (bounds, radius);
+        placement = (bounds, radius, AppWindow.Position, AppWindow.Size);
     }
 }
