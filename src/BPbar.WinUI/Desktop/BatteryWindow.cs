@@ -37,6 +37,14 @@ internal sealed class BatteryWindow : Window
 
     public bool CanRefresh { set => contextMenu.CanRefresh = value; }
 
+    public PanelDisplayState DisplayState => dismissal.DisplayState;
+
+    public event Action<PanelDisplayState> DisplayStateChanged
+    {
+        add => dismissal.DisplayStateChanged += value;
+        remove => dismissal.DisplayStateChanged -= value;
+    }
+
     public void WarmUp(Point point) => presentation.WarmUp(() => FitAt(point));
 
     public void ShowAtTray(Point point) => dismissal.Show(() => PositionAt(point));

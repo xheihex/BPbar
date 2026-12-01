@@ -43,6 +43,11 @@ internal sealed class TrayApplication : IDisposable
         monitor.RefreshStarted += OnRefreshStarted;
         monitor.RefreshCompleted += OnRefreshCompleted;
         monitor.ReconnectStatusChanged += UpdatePanel;
+        panel.DisplayStateChanged += state =>
+        {
+            monitor.SetReconnectPanelVisible(state == PanelDisplayState.Visible);
+            if (state == PanelDisplayState.Preparing) UpdatePanel();
+        };
 
         showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, DesktopEntry.ShowSignal);
         settingsSignal = new EventWaitHandle(false, EventResetMode.AutoReset, DesktopEntry.SettingsSignal);
@@ -75,7 +80,6 @@ internal sealed class TrayApplication : IDisposable
     private void ShowPanel()
     {
         trayMenu.Hide();
-        UpdatePanel();
         panel.ShowAtTray(Forms.Cursor.Position);
     }
 
@@ -153,7 +157,12 @@ internal sealed class TrayApplication : IDisposable
         else if (error != null) panel.ShowError(error);
     }
 
-    private void UpdatePanel() => panel.Update(monitor.Snapshot, monitor.IsRefreshing, monitor.Settings, monitor.GetReconnectStatus);
+    private void UpdatePanel()
+    {
+        bool preparingToShow = panel.DisplayState == PanelDisplayState.Preparing;
+        panel.Update(monitor.Snapshot, monitor.IsRefreshing, monitor.Settings,
+            address => monitor.GetReconnectDisplayStatus(address, preparingToShow));
+    }
 
     private void Render()
     {

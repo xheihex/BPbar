@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,8 +16,7 @@ namespace BPbar
         private readonly Action<Snapshot> saveSnapshot;
         private readonly BluetoothLinkState earbudLink = new BluetoothLinkState();
         private readonly BluetoothLinkState keyboardLink = new BluetoothLinkState();
-        private readonly Dictionary<string, ReconnectStatus> reconnectStates =
-            new Dictionary<string, ReconnectStatus>(StringComparer.OrdinalIgnoreCase);
+        private readonly ReconnectFeedback reconnectFeedback = new ReconnectFeedback();
         private readonly CancellationTokenSource reconnectCancellation = new CancellationTokenSource();
         private int reconnectRevision;
         private bool busy, exiting, checkingConnections, connectionRefreshPending, resetEarbudBackoff;
@@ -90,14 +88,28 @@ namespace BPbar
                 return false;
             }
 
-            reconnectStates.Remove(group.Address);
+            reconnectFeedback.Remove(group.Address);
             return true;
         }
 
         public ReconnectStatus GetReconnectStatus(string address)
         {
-            ReconnectStatus state;
-            return reconnectStates.TryGetValue(BluetoothConnection.Normalize(address),out state) ? state : ReconnectStatus.Idle;
+            return reconnectFeedback.GetStatus(address);
+        }
+
+        public ReconnectStatus GetReconnectDisplayStatus(string address)
+        {
+            return reconnectFeedback.GetDisplayStatus(address);
+        }
+
+        public ReconnectStatus GetReconnectDisplayStatus(string address, bool preparingToShow)
+        {
+            return reconnectFeedback.GetDisplayStatus(address, preparingToShow);
+        }
+
+        public void SetReconnectPanelVisible(bool visible)
+        {
+            if (!exiting) reconnectFeedback.SetPanelVisible(visible);
         }
 
         private bool IsReconnecting(string address)
@@ -112,7 +124,7 @@ namespace BPbar
             ReconnectStatus state=GetReconnectStatus(group.Address);
             if(state==ReconnectStatus.Connecting || state==ReconnectStatus.Connected) return;
 
-            reconnectStates[group.Address]=ReconnectStatus.Connecting;
+            reconnectFeedback.SetStatus(group.Address, ReconnectStatus.Connecting);
             reconnectRevision++;
             NotifyReconnectStatusChanged();
             bool audioDevice=group.Letter=="F";
@@ -133,12 +145,12 @@ namespace BPbar
             string currentAddress=audioDevice ? settings.EarbudAddress : settings.KeyboardAddress;
             if(!String.Equals(group.Address,BluetoothConnection.Normalize(currentAddress),StringComparison.OrdinalIgnoreCase))
             {
-                reconnectStates.Remove(group.Address);
+                reconnectFeedback.Remove(group.Address);
                 NotifyReconnectStatusChanged();
                 return;
             }
 
-            reconnectStates[group.Address]=connected ? ReconnectStatus.Connected : ReconnectStatus.Failed;
+            reconnectFeedback.SetStatus(group.Address, connected ? ReconnectStatus.Connected : ReconnectStatus.Failed);
             if(connected)
             {
                 var link=audioDevice ? earbudLink : keyboardLink;
@@ -153,7 +165,7 @@ namespace BPbar
         {
             ReconnectStatus state=GetReconnectStatus(address);
             if((state==ReconnectStatus.Failed && connected==true) || (state==ReconnectStatus.Connected && connected==false))
-                return reconnectStates.Remove(BluetoothConnection.Normalize(address));
+                return reconnectFeedback.Remove(address);
             return false;
         }
 
@@ -209,7 +221,7 @@ namespace BPbar
                     else keyboardLink.CancelBatteryRead();
                 }
                 connectionRefreshPending=true;
-                Refresh();
+                if(busy) NotifyReconnectStatusChanged(); else Refresh();
             }
             finally { checkingConnections=false; }
         }
@@ -236,7 +248,9 @@ namespace BPbar
                 snapshot=next; settings.EarbudAddress=poll.EarbudAddress; settings.KeyboardAddress=poll.KeyboardAddress;
                 foreach(DeviceGroup group in DisplayModel.Groups(next).Where(g=>g.HasComputerLink))
                 {
-                    if(GetReconnectStatus(group.Address)==ReconnectStatus.Connected) reconnectStates.Remove(group.Address);
+                    ReconnectStatus state = GetReconnectStatus(group.Address);
+                    if (state == ReconnectStatus.Connected || state == ReconnectStatus.Failed)
+                        reconnectFeedback.Remove(group.Address);
                     RestoreCachedDevice(group.Address);
                 }
                 try { saveSettings(settings); } catch(Exception e) { Files.Log("settings: "+e.Message); }

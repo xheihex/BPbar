@@ -62,6 +62,7 @@ internal sealed class WinUiTests : App
             }
             await Run(VerifyPresentationFallback);
             await Run(VerifySettingsPreview);
+            await Run(VerifyReconnectFeedback);
             VerifyPlacement();
         }
         finally
@@ -319,6 +320,83 @@ internal sealed class WinUiTests : App
         finally
         {
             if (!settingsClosed) settings.Close();
+            panel.Hide();
+            panel.Close();
+        }
+    }
+
+    private static async Task VerifyReconnectFeedback()
+    {
+        var prefs = new Settings { Theme = "Light" };
+        var settings = new SettingsWindow(prefs, _ => null, false, _ => null);
+        var input = new PanelInputFixture();
+        var feedback = new ReconnectFeedback();
+        var view = new BatteryView(() => { }, () => { }, _ => { }, _ => { });
+        var panel = new BatteryWindow(view, MakeMenu(() => { }), input);
+        var keyboard = Part<DeviceCard>(view, "Keyboard");
+        var status = Part<TextBlock>(keyboard, "Status");
+        var retry = Part<Button>(keyboard, "ReconnectButton");
+        var sample = Sample();
+        Point cursor = Cursor.Position;
+
+        void Update(bool refreshing = false)
+        {
+            bool preparingToShow = panel.DisplayState == PanelDisplayState.Preparing;
+            panel.Update(sample, refreshing, prefs, address => feedback.GetDisplayStatus(address, preparingToShow));
+        }
+
+        bool ShowsFailure() => status.Text == "连接失败" && status.Style == UiTheme.Style("ErrorText");
+
+        panel.DisplayStateChanged += state =>
+        {
+            feedback.SetPanelVisible(state == PanelDisplayState.Visible);
+            if (state == PanelDisplayState.Preparing) Update();
+        };
+
+        try
+        {
+            feedback.SetStatus(sample.KeyboardAddress, ReconnectStatus.Failed);
+            Update();
+            panel.WarmUp(cursor);
+            await WaitFor(() => !panel.AppWindow.IsVisible);
+            Check(panel.DisplayState == PanelDisplayState.Hidden && !panel.AppWindow.IsVisible && status.Text == "未连接",
+                "hidden warm-up leaves reconnect feedback pending and keeps the normal disconnected card");
+
+            panel.ShowAtTray(cursor);
+            Check(panel.DisplayState == PanelDisplayState.Preparing && !IsPanelVisible(panel) && ShowsFailure(),
+                "the cloaked first frame already includes the pending reconnect failure");
+            input.Press(new IntPtr(4));
+            await WaitFor(() => panel.DisplayState == PanelDisplayState.Hidden);
+            Check(!IsPanelVisible(panel) && feedback.GetDisplayStatus(sample.KeyboardAddress, true) == ReconnectStatus.Failed,
+                "canceling before reveal leaves the pending reconnect failure for the next opening");
+
+            panel.ShowAtTray(cursor);
+            await WaitFor(() => panel.DisplayState == PanelDisplayState.Visible);
+            Check(IsPanelVisible(panel) && ShowsFailure() && retry.IsEnabled,
+                "the next visible panel shows the deferred failure and allows retry");
+
+            Update(refreshing: true);
+            panel.ShowAtTray(cursor);
+            Check(ShowsFailure() && feedback.GetDisplayStatus(sample.KeyboardAddress) == ReconnectStatus.Failed,
+                "refreshing and showing an already visible window preserve the failure for that opening");
+
+            input.Press(new IntPtr(4));
+            await WaitFor(() => panel.DisplayState == PanelDisplayState.Hidden);
+            panel.PreviewWith(settings);
+            input.SetForeground(NativeWindow.Handle(settings));
+            settings.ShowAtCenter();
+            await WaitFor(() => panel.DisplayState == PanelDisplayState.Visible);
+            Check(IsPanelVisible(panel) && status.Text == "未连接" && status.Style == UiTheme.Style("SecondaryText"),
+                "settings preview after dismissal restores the normal disconnected state and style");
+
+            feedback.SetStatus(sample.KeyboardAddress, ReconnectStatus.Failed);
+            Update();
+            Check(IsPanelVisible(panel) && ShowsFailure() && retry.IsEnabled,
+                "another failure appears immediately when the settings preview is visible");
+        }
+        finally
+        {
+            settings.Close();
             panel.Hide();
             panel.Close();
         }

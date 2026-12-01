@@ -80,6 +80,52 @@ internal static class CoreTests
         }
     }
 
+    private static void CheckReconnectFeedback()
+    {
+        const string earbuds = "001122334455", keyboard = "112233445566";
+        var feedback = new ReconnectFeedback();
+        feedback.SetPanelVisible(true);
+        feedback.SetStatus(earbuds, ReconnectStatus.Failed);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Failed,
+            "a failure appears immediately when the panel is open");
+        feedback.SetPanelVisible(true);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Failed,
+            "another render or activation in the same opening keeps the failure visible");
+
+        feedback.SetPanelVisible(false);
+        feedback.SetStatus(keyboard, ReconnectStatus.Failed);
+        Check(feedback.GetDisplayStatus(keyboard) == ReconnectStatus.Idle && feedback.GetStatus(keyboard) == ReconnectStatus.Failed,
+            "the result stays pending when the failure arrives while the panel is hidden");
+        Check(feedback.GetDisplayStatus(keyboard, true) == ReconnectStatus.Failed &&
+              feedback.GetDisplayStatus(earbuds, true) == ReconnectStatus.Idle &&
+              feedback.GetDisplayStatus(keyboard) == ReconnectStatus.Idle,
+            "preparing an opening reads the pending failure without making it visible or reviving an old one");
+        feedback.SetPanelVisible(true);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Idle && feedback.GetDisplayStatus(keyboard) == ReconnectStatus.Failed,
+            "the next opening shows only the failure that arrived while hidden");
+        feedback.SetPanelVisible(false);
+        feedback.SetPanelVisible(true);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Idle && feedback.GetDisplayStatus(keyboard) == ReconnectStatus.Idle,
+            "reopening after the failure was shown restores the ordinary disconnected status");
+
+        feedback.SetStatus(earbuds, ReconnectStatus.Failed);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Failed,
+            "a new failure can show again after the previous attempt was already shown");
+        feedback.SetStatus(earbuds, ReconnectStatus.Connecting);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Connecting,
+            "retry replaces the failure with progress in the current opening");
+        feedback.SetPanelVisible(false);
+        feedback.SetStatus(earbuds, ReconnectStatus.Failed);
+        feedback.SetStatus(earbuds, ReconnectStatus.Connected);
+        feedback.SetStatus(keyboard, ReconnectStatus.Failed);
+        feedback.Remove(keyboard);
+        feedback.SetPanelVisible(true);
+        Check(feedback.GetDisplayStatus(earbuds) == ReconnectStatus.Connected,
+            "a successful connection replaces a pending failure before the next opening");
+        Check(feedback.GetDisplayStatus(keyboard) == ReconnectStatus.Idle,
+            "removing a device clears its pending failure");
+    }
+
     public static int Main()
     {
         try
@@ -115,6 +161,7 @@ internal static class CoreTests
             var unknown=Reader.Compose(new Settings(),new CatalogDevice[0],new HuaweiBatteryResult { Connected=true,Aggregate=60 },null);
             Check(!unknown.Values[0].ConnectionKnown && DisplayModel.Groups(unknown)[0].ConnectionText=="已连接" && DisplayModel.OverallPercent(unknown)==null,"the computer link remains connected even when individual readings are unknown");
             CheckPreferences();
+            CheckReconnectFeedback();
             Console.WriteLine("All " + assertions + " core assertions passed.");
             return 0;
         }

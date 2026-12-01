@@ -8,6 +8,8 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace BPbar.WinUI;
 
+internal enum PanelDisplayState { Hidden, Preparing, Visible }
+
 internal sealed class PanelDismissal
 {
     private readonly Window window;
@@ -21,6 +23,9 @@ internal sealed class PanelDismissal
     private IntPtr foregroundAtOpen, previewOwner;
     private int session;
     private bool showing, checkQueued, pressedOutside;
+
+    public PanelDisplayState DisplayState { get; private set; }
+    public event Action<PanelDisplayState> DisplayStateChanged;
 
     public PanelDismissal(Window window, UIElement root, FlyoutBase menu, IPanelInputMonitor monitor,
         PanelPresentation presentation, Action clearAnchor)
@@ -93,6 +98,7 @@ internal sealed class PanelDismissal
         showing = true;
         try
         {
+            if (DisplayState == PanelDisplayState.Hidden) SetDisplayState(PanelDisplayState.Preparing);
             monitor.Start(QueueCheck, OnPointerPressed);
             int current = session;
             presentation.PrepareToShow(position, () => Reveal(current));
@@ -110,6 +116,7 @@ internal sealed class PanelDismissal
         clearAnchor();
         if (menu.IsOpen) menu.Hide();
         presentation.Hide();
+        SetDisplayState(PanelDisplayState.Hidden);
     }
 
     private void Reveal(int current)
@@ -123,7 +130,11 @@ internal sealed class PanelDismissal
 
         try
         {
-            if (presentation.Reveal(activateWindow: previewOwner == IntPtr.Zero)) QueueCheck();
+            if (presentation.Reveal(activateWindow: previewOwner == IntPtr.Zero))
+            {
+                if (presentation.IsVisible) SetDisplayState(PanelDisplayState.Visible);
+                QueueCheck();
+            }
             else Hide();
         }
         catch
@@ -182,11 +193,19 @@ internal sealed class PanelDismissal
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         StopSession();
+        SetDisplayState(PanelDisplayState.Hidden);
         clearAnchor();
         root.PreviewKeyDown -= OnKeyDown;
         menu.Closed -= OnMenuClosed;
         window.Activated -= OnWindowActivated;
         window.Closed -= OnWindowClosed;
+    }
+
+    private void SetDisplayState(PanelDisplayState state)
+    {
+        if (DisplayState == state) return;
+        DisplayState = state;
+        DisplayStateChanged?.Invoke(state);
     }
 
     private void StopSession()
