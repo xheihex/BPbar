@@ -83,7 +83,6 @@ internal sealed class TrayApplication : IDisposable
     private void ShowSettings()
     {
         trayMenu.Hide();
-        panel.Hide();
         if (settingsWindow != null)
         {
             settingsWindow.ShowExisting();
@@ -92,6 +91,7 @@ internal sealed class TrayApplication : IDisposable
 
         settingsWindow = new SettingsWindow(monitor.Settings, ApplySettings, Startup.Enabled, ApplyStartup);
         settingsWindow.Closed += (_, _) => settingsWindow = null;
+        panel.PreviewWith(settingsWindow);
         settingsWindow.ShowAtCenter();
     }
 

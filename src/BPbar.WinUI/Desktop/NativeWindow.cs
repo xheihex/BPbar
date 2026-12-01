@@ -76,11 +76,13 @@ internal static class NativeWindow
         SetForegroundWindow(Handle(window));
     }
 
-    public static bool ForegroundMovedAway(Window window)
+    public static IntPtr Foreground => GetForegroundWindow();
+
+    public static bool IsWindowOrOwned(Window window, IntPtr foreground)
     {
-        IntPtr foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return false;
         IntPtr hwnd = Handle(window);
-        return foreground != IntPtr.Zero && foreground != hwnd && GetAncestor(foreground, RootOwner) != hwnd;
+        return foreground == hwnd || GetAncestor(foreground, RootOwner) == hwnd;
     }
 
     public static void SetCaptionTheme(Window window, bool dark) =>

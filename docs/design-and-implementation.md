@@ -38,6 +38,8 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 
 切换主题、断联设备显示和托盘模式后，设置文件立即更新，面板和托盘随即重绘。登录启动开关直接更新当前用户的 Windows 启动项。刷新间隔只调整定时器，正在读取电量时用新间隔安排下一次定时刷新。所有变更在同一个 UI 线程串行处理，跳过相同选项和边界处的重复加减。文本输入合并约 250 毫秒内的连续编辑，关闭窗口或离开输入框前会立即提交有效输入。写入失败时恢复对应控件的上一个生效值，并在窗口内显示错误。
 
+WinUI 3 的 `TrayApplication` 将当前设置窗口交给 `BatteryWindow`。面板失焦、设置激活状态变化和面板菜单关闭后，面板在 UI 队列中统一检查系统前台窗口。设置窗口及其拥有的窗口在前台时，面板按设置所在屏幕定位，并通过 `AppWindow.Show(false)` 显示，键盘焦点留在设置中。焦点移到面板时恢复普通面板交互，离开两者时收起。关闭设置会结束由该窗口打开的预览。[AppWindow.Show](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.windowing.appwindow.show)
+
 鼠标点击也会让控件获得键盘焦点，原模板的焦点触发器因此会高亮边框。共享模板现在使用在键盘导航时显示的虚线焦点样式，控件普通边框也适用于选项列表展开时。[WPF 焦点视觉样式](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/styling-for-focus-in-controls-and-focusvisualstyle)
 
 ## 构建与验证
@@ -68,3 +70,5 @@ BPbar 1.3.0 是 Windows x64 单文件应用，使用 .NET Framework 4.x 编译�
 2026-11-28 完成共用层拆分。独立后端构建通过 17 项协议断言和 24 项后端断言，包含旧偏好保留和写入失败回退。全量测试另通过 116 项显示及 WPF 断言。重构前后的 45 张离屏预览逐文件 SHA-256 相同。
 
 隔离启动检查通过，`--background` 写出首轮快照后正常退出，`--devices` 与 `--snapshot` 均生成诊断文件，原有设置副本保留各字段。本次测试会话枚举到 0 台蓝牙设备，`--snapshot` 返回 2 并生成四个无读数的分项。设备实机读数和重连需在设备可用时验证。
+
+2026-12-01，设置预览通过 WinUI 3 x64 发布构建及仓库现有的 157 项断言。Windows 桌面在 125% 缩放下用独立实例和测试配置，验证了从面板、托盘与 `--settings` 进入设置、展开主题下拉、切换主题后重绘面板，以及切走、返回、最小化和关闭时的可见性。桌面测试日志保存在 `intermediates/settings-preview/`。
