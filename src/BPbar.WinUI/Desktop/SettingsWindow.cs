@@ -56,6 +56,15 @@ internal sealed class SettingsWindow : Window
         Activate();
     }
 
+    public Point CenterPoint
+    {
+        get
+        {
+            Rectangle bounds = WindowBounds();
+            return new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        }
+    }
+
     public void UpdateCaption() => NativeWindow.SetCaptionTheme(this, Palette.For(theme).Dark);
 
     private void ApplyTheme(string value)

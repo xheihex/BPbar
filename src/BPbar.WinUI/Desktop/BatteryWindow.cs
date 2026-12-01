@@ -39,11 +39,9 @@ internal sealed class BatteryWindow : Window
 
     public void WarmUp(Point point) => presentation.WarmUp(() => FitAt(point));
 
-    public void ShowAtTray(Point point) => dismissal.Show(() =>
-    {
-        trayPoint = point;
-        Fit();
-    });
+    public void ShowAtTray(Point point) => dismissal.Show(() => PositionAt(point));
+
+    public void PreviewWith(SettingsWindow window) => dismissal.PreviewWith(window, () => PositionAt(window.CenterPoint));
 
     public void Hide() => dismissal.Hide();
 
@@ -55,6 +53,12 @@ internal sealed class BatteryWindow : Window
     }
 
     public void ShowError(string message) => view.ShowError(message);
+
+    private void PositionAt(Point point)
+    {
+        trayPoint = point;
+        Fit();
+    }
 
     private void Fit()
     {

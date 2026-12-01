@@ -41,11 +41,12 @@ internal sealed class PanelPresentation
         if (IsVisible || !ComposeWhileCloaked(ready)) ready();
     }
 
-    public bool Reveal()
+    public bool Reveal(bool activateWindow = true)
     {
         RemoveCloak();
         if (cloaked) return false;
-        NativeWindow.Activate(window);
+        if (activateWindow) NativeWindow.Activate(window);
+        else if (!window.AppWindow.IsVisible) window.AppWindow.Show(activateWindow: false);
         return true;
     }
 

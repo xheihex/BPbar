@@ -18,7 +18,7 @@ internal sealed class PanelDismissal
     private readonly IntPtr handle;
     private readonly IPanelInputMonitor monitor;
     private readonly PanelPresentation presentation;
-    private IntPtr foregroundAtOpen;
+    private IntPtr foregroundAtOpen, previewOwner;
     private int session;
     private bool showing, checkQueued, pressedOutside;
 
@@ -40,13 +40,56 @@ internal sealed class PanelDismissal
         window.Closed += OnWindowClosed;
     }
 
-    public void Show(Action position)
+    public void Show(Action position) => Show(position, IntPtr.Zero);
+
+    public void PreviewWith(Window owner, Action position)
+    {
+        IntPtr ownerHandle = NativeWindow.Handle(owner);
+        bool attached = true;
+        owner.Activated += OnActivated;
+        owner.Closed += OnOwnerClosed;
+        window.Closed += OnPanelClosed;
+
+        void OnActivated(object sender, WindowActivatedEventArgs args)
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                QueueCheck();
+                return;
+            }
+
+            dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (attached && previewOwner != ownerHandle && monitor.IsOwnedBy(monitor.Foreground, ownerHandle))
+                    Show(position, ownerHandle);
+            });
+        }
+
+        void OnOwnerClosed(object sender, WindowEventArgs args)
+        {
+            Detach();
+            if (previewOwner == ownerHandle) Hide();
+        }
+
+        void OnPanelClosed(object sender, WindowEventArgs args) => Detach();
+
+        void Detach()
+        {
+            attached = false;
+            owner.Activated -= OnActivated;
+            owner.Closed -= OnOwnerClosed;
+            window.Closed -= OnPanelClosed;
+        }
+    }
+
+    private void Show(Action position, IntPtr owner)
     {
         StopSession();
         if (menu.IsOpen) menu.Hide();
 
         // Treat the existing foreground window as the starting point if activation is denied.
         foregroundAtOpen = monitor.Foreground;
+        previewOwner = owner;
         showing = true;
         try
         {
@@ -80,7 +123,7 @@ internal sealed class PanelDismissal
 
         try
         {
-            if (presentation.Reveal()) QueueCheck();
+            if (presentation.Reveal(activateWindow: previewOwner == IntPtr.Zero)) QueueCheck();
             else Hide();
         }
         catch
@@ -92,7 +135,8 @@ internal sealed class PanelDismissal
 
     private void OnPointerPressed(IntPtr target)
     {
-        if (!showing || (presentation.IsVisible && monitor.IsOwnedBy(target, handle))) return;
+        if (!showing || (presentation.IsVisible && monitor.IsOwnedBy(target, handle)) ||
+            (previewOwner != IntPtr.Zero && monitor.IsOwnedBy(target, previewOwner))) return;
         pressedOutside = true;
         QueueCheck();
     }
@@ -116,10 +160,11 @@ internal sealed class PanelDismissal
         IntPtr foreground = monitor.Foreground;
         if (monitor.IsOwnedBy(foreground, handle))
         {
-            foregroundAtOpen = IntPtr.Zero;
+            foregroundAtOpen = previewOwner = IntPtr.Zero;
             return false;
         }
 
+        if (previewOwner != IntPtr.Zero) return !monitor.IsOwnedBy(foreground, previewOwner);
         return foreground != IntPtr.Zero && foreground != foregroundAtOpen;
     }
 
@@ -147,6 +192,7 @@ internal sealed class PanelDismissal
     private void StopSession()
     {
         showing = checkQueued = pressedOutside = false;
+        previewOwner = IntPtr.Zero;
         session++;
         monitor.Stop();
     }

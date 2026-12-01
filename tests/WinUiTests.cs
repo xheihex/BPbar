@@ -61,6 +61,7 @@ internal sealed class WinUiTests : App
                 await Run(() => VerifySettingsAndMenu(theme));
             }
             await Run(VerifyPresentationFallback);
+            await Run(VerifySettingsPreview);
             VerifyPlacement();
         }
         finally
@@ -96,7 +97,7 @@ internal sealed class WinUiTests : App
             panel.WarmUp(cursor);
             Check(!IsPanelVisible(panel) && !input.IsListening,
                 theme + " panel warm-up composes out of view with no dismissal listener");
-            await Settle();
+            await WaitFor(() => !panel.AppWindow.IsVisible);
             Check(view.IsLoaded && view.ActualWidth > 0 && view.ActualHeight > 0 && !panel.AppWindow.IsVisible,
                 theme + " precomposed content stays loaded after the warm-up window is hidden");
             panel.ShowAtTray(cursor);
@@ -248,6 +249,80 @@ internal sealed class WinUiTests : App
     private static bool IsPanelVisible(Window window) =>
         window.AppWindow.IsVisible && DwmGetWindowAttribute(NativeWindow.Handle(window), 14, out int state, sizeof(int)) == 0 &&
         state == 0;
+
+    private static async Task VerifySettingsPreview()
+    {
+        var prefs = new Settings { Theme = "Light" };
+        var settings = new SettingsWindow(prefs, _ => null, false, _ => null);
+        var input = new PanelInputFixture();
+        var view = new BatteryView(() => { }, () => { }, _ => { }, _ => { });
+        var panel = new BatteryWindow(view, MakeMenu(() => { }), input);
+        IntPtr settingsHandle = NativeWindow.Handle(settings), panelHandle = NativeWindow.Handle(panel);
+        int panelActivations = 0;
+        bool settingsClosed = false;
+        settings.Closed += (_, _) => settingsClosed = true;
+        panel.Activated += (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated) panelActivations++;
+        };
+
+        async Task ReturnToSettings()
+        {
+            input.SetForeground(panelHandle);
+            panel.ShowAtTray(settings.CenterPoint);
+            await WaitFor(() => IsPanelVisible(panel));
+            input.SetForeground(settingsHandle);
+            settings.ShowExisting();
+            await Settle();
+        }
+
+        try
+        {
+            panel.Update(Sample(), false, prefs, _ => ReconnectStatus.Idle);
+            panel.PreviewWith(settings);
+            input.SetForeground(settingsHandle);
+            settings.ShowAtCenter();
+            await WaitFor(() => IsPanelVisible(panel));
+            Check(IsPanelVisible(panel) && input.IsListening && panelActivations == 0,
+                "settings activation previews the panel without activating it");
+
+            IntPtr popup = new(3);
+            input.OwnedPopup = (popup, settingsHandle);
+            input.Press(settingsHandle);
+            input.SetForeground(popup);
+            input.Press(popup);
+            await Settle();
+            Check(IsPanelVisible(panel), "settings and its owned popup count as inside the preview");
+
+            input.SetForeground(new IntPtr(4));
+            await Settle();
+            Check(settings.AppWindow.IsVisible && !IsPanelVisible(panel) && !input.IsListening,
+                "leaving settings hides its preview and keeps the settings window open");
+
+            await ReturnToSettings();
+            Check(IsPanelVisible(panel) && input.IsListening,
+                "returning to settings reopens the preview after a tray opening");
+
+            input.SetForeground(panelHandle);
+            await Settle();
+            input.Press(settingsHandle);
+            await Settle();
+            Check(!IsPanelVisible(panel) && !input.IsListening,
+                "taking focus in the preview restores ordinary outside-click dismissal");
+
+            await ReturnToSettings();
+            bool previewBeforeClose = IsPanelVisible(panel) && input.IsListening;
+            settings.Close();
+            Check(previewBeforeClose && !panel.AppWindow.IsVisible && !input.IsListening,
+                "closing active settings ends its preview session");
+        }
+        finally
+        {
+            if (!settingsClosed) settings.Close();
+            panel.Hide();
+            panel.Close();
+        }
+    }
 
     private static async Task VerifySettingsAndMenu(string theme)
     {
@@ -434,8 +509,10 @@ internal sealed class WinUiTests : App
         private Action<IntPtr> onPress;
         public IntPtr Foreground { get; private set; } = new(2);
         public bool IsListening => onForeground != null;
+        public (IntPtr Window, IntPtr Owner) OwnedPopup { get; set; }
 
-        public bool IsOwnedBy(IntPtr target, IntPtr owner) => target == owner;
+        public bool IsOwnedBy(IntPtr target, IntPtr owner) => target != IntPtr.Zero &&
+            (target == owner || (target, owner) == OwnedPopup);
 
         public void Start(Action foregroundChanged, Action<IntPtr> pointerPressed)
         {
@@ -497,6 +574,12 @@ internal sealed class WinUiTests : App
     }
 
     private static Task Settle() => Task.Delay(180);
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        long deadline = Environment.TickCount64 + 2000;
+        while (!condition() && Environment.TickCount64 < deadline) await Task.Delay(20);
+    }
 
     private static async Task SaveScales(FrameworkElement element, string name)
     {
