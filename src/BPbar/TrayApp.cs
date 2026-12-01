@@ -92,7 +92,9 @@ namespace BPbar
             {
                 popup = new BatteryPopup(monitor.Refresh, ShowSettings, RemoveDevice, monitor.ReconnectDevice);
                 popup.ContextMenu = menu;
+                popup.IsVisibleChanged += (s,e) => monitor.SetReconnectPanelVisible((bool)e.NewValue);
             }
+            monitor.SetReconnectPanelVisible(true);
             UpdatePopup(); popup.ShowAtTray();
         }
         private void ShowMenu()
@@ -149,7 +151,7 @@ namespace BPbar
         private void UpdatePopup()
         {
             if(popup!=null && !popup.IsDisposed)
-                popup.UpdateValues(monitor.Snapshot, monitor.IsRefreshing, monitor.Settings, monitor.GetReconnectStatus);
+                popup.UpdateValues(monitor.Snapshot, monitor.IsRefreshing, monitor.Settings, monitor.GetReconnectDisplayStatus);
         }
 
         private void Render()

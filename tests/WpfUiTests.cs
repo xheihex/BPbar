@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -94,8 +95,9 @@ internal static class WpfUiTests
         string clicked=null;
         var panel=new BatteryPopup(()=>{},()=>{},g=>{},g=>clicked=g.Address);
         var settings=new Settings { Theme=mode };
-        var states=new Dictionary<string,ReconnectStatus>();
-        Func<string,ReconnectStatus> state=address=>states.ContainsKey(address) ? states[address] : ReconnectStatus.Idle;
+        var feedback=new ReconnectFeedback();
+        panel.IsVisibleChanged+=(s,e)=>feedback.SetPanelVisible((bool)e.NewValue);
+        Func<string,ReconnectStatus> state=feedback.GetDisplayStatus;
         var offline=Sample(true);
         offline.EarbudAddress=earbuds; offline.KeyboardAddress=keyboard;
         foreach(var value in offline.Values) { value.Connected=false; value.Percent=null; }
@@ -111,7 +113,7 @@ internal static class WpfUiTests
             reconnect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             check(clicked==earbuds,"reconnect "+mode+" dispatches to the clicked card's Bluetooth address");
 
-            states[earbuds]=ReconnectStatus.Connecting;
+            feedback.SetStatus(earbuds,ReconnectStatus.Connecting);
             panel.UpdateValues(offline,true,settings,state); Pump();
             earbudCard=cards.Children[0]; keyboardCard=cards.Children[1];
             check(Descendants(earbudCard).OfType<TextBlock>().Any(t=>t.Text=="连接中…")
@@ -119,7 +121,7 @@ internal static class WpfUiTests
                 && Descendants(keyboardCard).OfType<Button>().Single(b=>Equals(b.Content,"重新连接")).IsEnabled,
                 "reconnect "+mode+" shows progress and blocks duplicate actions for the selected device only");
 
-            states[keyboard]=ReconnectStatus.Failed;
+            feedback.SetStatus(keyboard,ReconnectStatus.Failed);
             panel.UpdateValues(offline,false,settings,state); Pump();
             keyboardCard=cards.Children[1];
             var failure=Descendants(keyboardCard).OfType<TextBlock>().Single(t=>t.Text=="连接失败");
@@ -128,14 +130,25 @@ internal static class WpfUiTests
                 "reconnect "+mode+" displays the themed failure state and allows retry");
             SaveScales(panel.View,"panel-reconnect-"+mode.ToLowerInvariant());
 
-            states[earbuds]=ReconnectStatus.Connected;
+            panel.Hide();
+            feedback.SetStatus(earbuds,ReconnectStatus.Failed);
+            feedback.SetPanelVisible(true);
+            panel.UpdateValues(offline,false,settings,state);
+            panel.Show(); Pump();
+            earbudCard=cards.Children[0]; keyboardCard=cards.Children[1];
+            check(Descendants(earbudCard).OfType<TextBlock>().Any(t=>t.Text=="连接失败")
+                && AutomationProperties.GetName(keyboardCard).StartsWith("Logitech K380 · 未连接",StringComparison.Ordinal),
+                "reconnect "+mode+" reopening shows the failure received while hidden and restores the already-shown card");
+
+            feedback.SetStatus(earbuds,ReconnectStatus.Connected);
             panel.UpdateValues(offline,true,settings,state); Pump();
             earbudCard=cards.Children[0];
             check(Descendants(earbudCard).OfType<TextBlock>().Any(t=>t.Text=="已连接") && !Descendants(earbudCard).OfType<Button>().Any(),
                 "reconnect "+mode+" shows success while the battery refresh is still running");
 
             var singleEar=Sample(true); singleEar.EarbudAddress=earbuds;
-            states.Clear();
+            feedback.Remove(earbuds);
+            feedback.Remove(keyboard);
             panel.UpdateValues(singleEar,false,settings,state); Pump();
             check(!Descendants(cards).OfType<Button>().Any(b=>Equals(b.Content,"重新连接")),
                 "reconnect "+mode+" excludes a connected single-ear pair");
