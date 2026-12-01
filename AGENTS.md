@@ -1,6 +1,6 @@
 # BPbar AI 开发规范
 
-本文件适用于整个 BPbar 仓库。BPbar 是 Windows x64 蓝牙电量监控程序，使用 C#、.NET Framework 和 WPF。电量监控与工作区中的 L2HC 音频研究各自独立。
+本文件适用于整个 BPbar 仓库。BPbar 是 Windows x64 蓝牙电量监控程序，使用 C#。当前 WinUI 3 版使用 .NET 10，WPF 参考版使用 .NET Framework。电量监控与工作区中的 L2HC 音频研究各自独立。
 
 ## 项目结构
 
@@ -8,10 +8,11 @@
 | --- | --- |
 | `src/BPbar.Core/` | 共用的 C# 源码，包括 Windows 蓝牙枚举、设备读数和重连、电量模型、限次重试及刷新状态。 |
 | `src/BPbar.Core/BatteryMonitor.cs` | 协调连接变化、定时或手动刷新、重连和设备缓存，通过回调保存数据并通知前端。 |
-| `src/BPbar/Program.cs`、`Startup.cs`、`JsonFiles.cs` | WPF 程序入口、单实例协调、诊断命令、登录启动和 .NET Framework JSON 持久化。 |
+| `src/BPbar.WinUI/` | WinUI 3 界面和窗口宿主，含主题资源、面板首帧呈现与失焦收起模块、设置窗口和原生菜单。 |
+| `src/BPbar/Program.cs`、`DesktopEntry.cs`、`Startup.cs`、`JsonFiles.cs` | WPF 程序入口、共用的单实例协调与诊断命令、登录启动和 JSON 持久化。 |
 | `src/BPbar/TrayApp.cs`、`TrayImage.cs`、`Palette.cs` | 托盘生命周期、界面定时器、托盘图标和主题配色。 |
 | `src/BPbar/Views/`、`Ui/Theme.xaml`、`WpfWindows.cs`、`UiTheme.cs`、`TrayMenu.cs` | WPF 视图、共享主题模板、窗口和菜单交互。 |
-| `tests/`、`tools/` | 协议、后端与 WPF 测试，以及 PowerShell 构建和测试入口。 |
+| `tests/`、`tools/` | 协议、后端、WPF 与 WinUI 测试，以及 PowerShell 构建和测试入口。 |
 | `docs/`、`README.md` | 软件需求、设计实现、界面规范、历史验收和使用说明。 |
 | `app/`、`intermediates/`、`backups/`、`evidence/` | 本机程序与设置、可重建的中间文件、恢复备份及长期验证记录。 |
 
@@ -39,13 +40,13 @@
 
 ## 构建与验收
 
-从 BPbar 仓库根目录执行现有入口。
+从 BPbar 仓库根目录构建并验证 WinUI 3 版。
 
 ```powershell
-.\tools\Build.ps1
-.\tools\Test.ps1
+.\tools\Build.ps1 -WinUI
+.\tools\Test.ps1 -WinUI
 ```
 
-默认产物是 `app/BPbar.exe`。需要保留正在运行的版本时，给 `Build.ps1` 传入 `-OutputPath`，将校验构建放到任务的中间目录。仅验证共用代码时可以运行 `.\tools\Test.ps1 -CoreOnly`。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
+WinUI 3 产物为 `app/BPbar-WinUI.exe`。不加 `-WinUI` 时构建 WPF 参考版，测试默认执行协议、后端和 WPF 断言。仅验证共用层时使用 `Test.ps1 -CoreOnly`。校验构建可使用 `-OutputPath` 指定任务中间目录，WinUI 输出保留文件名 `BPbar-WinUI.exe`。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
 
 代码交付前检查受影响的正常入口与边界，并根据任务安排运行构建和现有测试。文档改动检查链接和说明是否与当前实现一致。交付说明列出行为变更、更新过的文档及已完成的验证。

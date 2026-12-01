@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using Drawing=System.Drawing;
-using Forms=System.Windows.Forms;
 
 namespace BPbar
 {
@@ -16,7 +13,7 @@ namespace BPbar
     internal sealed class TrayApp : IDisposable
     {
         private readonly BatteryMonitor monitor;
-        private readonly Forms.NotifyIcon[] icons=new Forms.NotifyIcon[2];
+        private readonly TrayIcons icons;
         private readonly Dispatcher dispatcher=Dispatcher.CurrentDispatcher;
         private readonly DispatcherTimer timer,connectionTimer;
         private readonly ContextMenu menu=TrayMenu.Create();
@@ -40,15 +37,7 @@ namespace BPbar
             AddMenu("打开程序文件夹",()=>Process.Start("explorer.exe",Files.AppDir));
             menu.Items.Add(new Separator());
             AddMenu("退出",()=>Application.Current.Shutdown());
-            for(int i=0;i<icons.Length;i++)
-            {
-                icons[i]=new Forms.NotifyIcon { Text="BPbar · 正在读取" };
-                icons[i].MouseClick+=(s,e)=>
-                {
-                    if(e.Button==Forms.MouseButtons.Left) { menu.IsOpen=false; ShowPopup(); }
-                    else if(e.Button==Forms.MouseButtons.Right) ShowMenu();
-                };
-            }
+            icons=new TrayIcons(()=> { menu.IsOpen=false; ShowPopup(); },ShowMenu);
             timer=new DispatcherTimer { Interval=TimeSpan.FromSeconds(settings.PollSeconds) };
             timer.Tick+=(s,e)=>monitor.Refresh();
             connectionTimer=new DispatcherTimer(DispatcherPriority.Background) { Interval=TimeSpan.FromSeconds(2) };
@@ -57,8 +46,8 @@ namespace BPbar
             monitor.RefreshCompleted += OnRefreshCompleted;
             monitor.ReconnectStatusChanged += UpdatePopup;
             SystemEvents.UserPreferenceChanged+=PreferenceChanged;
-            showSignal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FreeClipBattery-Show");
-            settingsSignal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FreeClipBattery-Settings");
+            showSignal=new EventWaitHandle(false,EventResetMode.AutoReset,DesktopEntry.ShowSignal);
+            settingsSignal=new EventWaitHandle(false,EventResetMode.AutoReset,DesktopEntry.SettingsSignal);
             showWait=ThreadPool.RegisterWaitForSingleObject(showSignal,(s,t)=>Dispatch(ShowPopup),null,-1,false);
             settingsWait=ThreadPool.RegisterWaitForSingleObject(settingsSignal,(s,t)=>Dispatch(ShowSettings),null,-1,false);
             Render(); connectionTimer.Start();
@@ -154,26 +143,9 @@ namespace BPbar
 
         private void Render()
         {
-            Settings settings = monitor.Settings;
-            Snapshot snapshot = monitor.Snapshot;
-            Palette palette=Palette.For(settings.Theme); TrayMenu.Apply(menu,palette);
-            DeviceGroup[] groups=DisplayModel.VisibleGroups(snapshot,settings);
-            DeviceGroup[] cachedGroups=DisplayModel.CachedGroups(snapshot,settings);
-            int count=settings.SeparateIcons ? Math.Max(1,groups.Length) : 1;
-            for(int i=0;i<icons.Length;i++)
-            {
-                if(i>=count) { icons[i].Visible=false; continue; }
-                DeviceGroup group=settings.SeparateIcons && i<groups.Length ? groups[i] : null;
-                int? percent=group==null ? DisplayModel.OverallPercent(snapshot) : group.TrayPercent;
-                bool connected=group==null ? cachedGroups.Any(g=>g.Connected) : group.Connected;
-                string device = group == null ? "B" : group.Letter;
-                Drawing.Icon image = TrayImage.Create(device, percent, connected, Palette.TrayAccent(device), palette);
-                Drawing.Icon previous=icons[i].Icon; icons[i].Icon=image; if(previous!=null) previous.Dispose();
-                string summary=percent.HasValue ? "最低 "+DisplayModel.Percent(percent) : "未连接";
-                string details=String.Join(" / ",cachedGroups.Select(g=>g.Name+" "+(g.TrayPercent.HasValue ? DisplayModel.Percent(g.TrayPercent) : "未连接")));
-                string text=snapshot==null ? "BPbar · 正在读取" : group!=null ? "BPbar · "+DisplayModel.Tooltip(group) : "BPbar · "+summary+(details.Length==0 ? "" : "\n"+details);
-                icons[i].Text=text.Length>63 ? text.Substring(0,63) : text; icons[i].Visible=true;
-            }
+            Palette palette=Palette.For(monitor.Settings.Theme);
+            TrayMenu.Apply(menu,palette);
+            icons.Render(monitor.Snapshot,monitor.Settings,palette);
             UpdatePopup();
         }
         public void Dispose()
@@ -185,7 +157,7 @@ namespace BPbar
             menu.IsOpen=false;
             if(popup!=null && !popup.IsDisposed) { popup.AllowExit=true; popup.Close(); }
             if(settingsWindow!=null && !settingsWindow.IsDisposed) settingsWindow.Close();
-            foreach(Forms.NotifyIcon icon in icons) { icon.Visible=false; Drawing.Icon image=icon.Icon; icon.Dispose(); if(image!=null) image.Dispose(); }
+            icons.Dispose();
         }
     }
 }

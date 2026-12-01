@@ -1,0 +1,12 @@
+<UserControl
+    x:Class="BPbar.WinUI.BatteryReading"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="4">
+        <TextBlock x:Name="Caption" Style="{StaticResource SecondaryText}" />
+        <Grid MinHeight="36">
+            <TextBlock x:Name="Reading" />
+        </Grid>
+        <ProgressBar x:Name="Meter" Style="{StaticResource BatteryMeter}" />
+    </StackPanel>
+</UserControl>

@@ -1,9 +1,23 @@
-param([string]$OutputPath = 'app\BPbar.exe')
+param(
+    [string]$OutputPath,
+    [switch]$WinUI,
+    [string]$DotNetPath
+)
+
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+if (-not $OutputPath) {
+    $OutputPath = if ($WinUI) { 'app\BPbar-WinUI.exe' } else { 'app\BPbar.exe' }
+}
+$outputFile = if ([IO.Path]::IsPathRooted($OutputPath)) { $OutputPath } else { Join-Path $projectRoot $OutputPath }
+
+if ($WinUI) {
+    & (Join-Path $PSScriptRoot 'Publish-WinUI.ps1') -OutputFile $outputFile -DotNetPath $DotNetPath
+    return
+}
+
 $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compilerPath)) { throw '.NET Framework C# compiler not found.' }
-$outputFile = if ([IO.Path]::IsPathRooted($OutputPath)) { $OutputPath } else { Join-Path $projectRoot $OutputPath }
 New-Item -ItemType Directory -Path (Split-Path -Parent $outputFile) -Force | Out-Null
 $sourceDirectories = (Join-Path $projectRoot 'src\BPbar.Core'), (Join-Path $projectRoot 'src\BPbar')
 $sources = @(Get-ChildItem -LiteralPath $sourceDirectories -Filter '*.cs' -File | ForEach-Object FullName)
