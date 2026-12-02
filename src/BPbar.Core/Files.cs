@@ -6,12 +6,8 @@ namespace BPbar
 {
     internal static class Files
     {
-#if NET
         // A self-extracting publish can load assemblies from its bundle cache.
         public static readonly string AppDir = Path.GetDirectoryName(Environment.ProcessPath);
-#else
-        public static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory;
-#endif
         public static readonly string Root = Path.GetDirectoryName(AppDir.TrimEnd(Path.DirectorySeparatorChar))
             ?? Path.GetPathRoot(AppDir);
         public static readonly string Runtime = Path.Combine(Root, "intermediates", "runtime");

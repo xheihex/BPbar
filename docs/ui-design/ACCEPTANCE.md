@@ -13,12 +13,12 @@
 
 | 部分 | 实现 |
 | --- | --- |
-| 主面板 | [BatteryPanel.xaml](../../src/BPbar/Views/BatteryPanel.xaml)，设备卡按可用设备自然排列 |
-| 设置页 | [Settings.xaml](../../src/BPbar/Views/Settings.xaml)，五个完整设置行、按内容展开的错误区 |
-| 共用控件 | [Theme.xaml](../../src/BPbar/Ui/Theme.xaml)，整行菜单/选项、固定勾选列、统一按钮及输入 |
-| 主题与标题栏 | [UiTheme.cs](../../src/BPbar/UiTheme.cs) |
-| 菜单交互 | [TrayMenu.cs](../../src/BPbar/TrayMenu.cs)，关闭菜单后再调度窗口命令 |
-| 窗口行为 | [WpfWindows.cs](../../src/BPbar/WpfWindows.cs)，菜单优先响应 Esc，面板失焦收起 |
+| 主面板 | `BatteryPanel.xaml`，设备卡按可用设备自然排列 |
+| 设置页 | `Settings.xaml`，五个完整设置行、按内容展开的错误区 |
+| 共用控件 | `Theme.xaml`，整行菜单/选项、固定勾选列、统一按钮及输入 |
+| 主题与标题栏 | `UiTheme.cs` |
+| 菜单交互 | `TrayMenu.cs`，关闭菜单后再调度窗口命令 |
+| 窗口行为 | `WpfWindows.cs`，菜单优先响应 Esc，面板失焦收起 |
 
 设置错误文本在出错前不加入视觉树；单行输入和固定候选列表不再创建无用滚动条。菜单与下拉列表的每个候选行横向拉满，文字和勾选不再使用空格前缀对齐。
 

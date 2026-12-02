@@ -40,16 +40,16 @@ FreeClip 或 K380 连接电脑后，BPbar 每台设备最多尝试读取 3 次�
 
 ## 构建与验证
 
-WinUI 3 版使用 [global.json](src/BPbar.WinUI/global.json) 指定的 .NET SDK 10.0.404 和锁定的 NuGet 依赖。Release 构建生成 Windows x64 自包含单文件 `app/BPbar-WinUI.exe`。
+BPbar 使用 WinUI 3、[global.json](global.json) 指定的 .NET SDK 10.0.404 和锁定的 NuGet 依赖。Release 构建生成 Windows x64 自包含单文件 `app/BPbar-WinUI.exe`。
 
 ```powershell
-.\tools\Build.ps1 -WinUI
-.\tools\Test.ps1 -WinUI
+.\tools\Build.ps1
+.\tools\Test.ps1
 ```
 
-如果 SDK 未加入 PATH，可在上述命令中加 `-DotNetPath` 并传入 `dotnet.exe` 的完整路径。使用 `Build.ps1 -WinUI -OutputPath` 可输出到另一个目录，文件名须为 `BPbar-WinUI.exe`，供 WinUI 加载内嵌资源。
+如果 SDK 未加入 PATH，可在上述命令中加 `-DotNetPath` 并传入 `dotnet.exe` 的完整路径。使用 `Build.ps1 -OutputPath` 可输出到另一个目录，文件名须为 `BPbar-WinUI.exe`，供 WinUI 加载内嵌资源。
 
-不带 `-WinUI` 的 `Build.ps1` 使用 Windows 自带的 .NET Framework 4.x C# 编译器构建 WPF 参考版 `app/BPbar.exe`。不带 `-WinUI` 的 `Test.ps1` 运行协议、后端、显示和 WPF 回归。加 `-WinUI` 还会构建并运行 WinUI 视图、窗口和菜单回归。日志与离屏预览位于 `intermediates/verification/`。
+`Test.ps1` 运行协议、后端、配置兼容、托盘绘图及 WinUI 界面回归。已有的 `-WinUI` 构建和测试命令仍可使用。日志与离屏预览位于 `intermediates/verification/`。
 
 蓝牙读取、重连、刷新状态和电量计算的共用源码位于 [BPbar.Core](src/BPbar.Core)。改动这些代码时，可以运行 `.\tools\Test.ps1 -CoreOnly` 单独验证协议及后端。
 

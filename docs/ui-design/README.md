@@ -9,7 +9,7 @@
 
 ## 统一规则
 
-WinUI 3 版用共享 XAML 资源统一三处界面的字体、颜色、圆角和控件状态。视图消费共用层的连接和读数结果。WPF 版保留同一原型的参考实现。[WinUI 主题资源](../../src/BPbar.WinUI/Ui/Theme.xaml)
+WinUI 3 用共享 XAML 资源统一三处界面的字体、颜色、圆角和控件状态。视图消费共用层的连接和读数结果。[WinUI 主题资源](../../src/BPbar.WinUI/Ui/Theme.xaml)
 
 | 项目 | 规范 |
 | --- | --- |

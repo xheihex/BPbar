@@ -1,6 +1,6 @@
 # BPbar 设计与实现
 
-BPbar 1.3.0 提供 WinUI 3 版与 WPF 参考版。WinUI 3 版以 .NET 10 构建 Windows x64 自包含单文件，面板、设置和菜单沿用 UI 2 原型。两版共用蓝牙读取、状态模型和 Windows 通知区域的 `NotifyIcon` 封装。[界面规范与原型](ui-design/README.md) · [软件需求](requirements.md)
+BPbar 1.3.0 使用 WinUI 3 和 .NET 10，发布为 Windows x64 自包含单文件。面板、设置和菜单沿用 UI 2 原型，Windows 通知区域使用 `NotifyIcon`。[界面规范与原型](ui-design/README.md) · [软件需求](requirements.md)
 
 ## 模块与数据流
 
@@ -12,15 +12,14 @@ BPbar 1.3.0 提供 WinUI 3 版与 WPF 参考版。WinUI 3 版以 .NET 10 构建 
 | [BluetoothReconnect.cs](../src/BPbar.Core/BluetoothReconnect.cs) | 处理手动重连，向 Windows 发送目标设备的连接请求并确认链路。 |
 | [BatteryMonitor.cs](../src/BPbar.Core/BatteryMonitor.cs) · [ConnectionBatteryRead.cs](../src/BPbar.Core/ConnectionBatteryRead.cs) | 协调刷新、连接变化、限次重试和设备缓存。通过回调写入设置及快照，向前端发布刷新和重连状态。 |
 | [DisplayModel.cs](../src/BPbar.Core/DisplayModel.cs) | 根据连接及读数状态对设备分组和过滤，并计算最低电量。 |
-| [Program.cs](../src/BPbar/Program.cs) · [JsonFiles.cs](../src/BPbar/JsonFiles.cs) · [Startup.cs](../src/BPbar/Startup.cs) | WPF 程序入口、登录启动和共用设置持久化。单实例与诊断参数由 [DesktopEntry.cs](../src/BPbar/DesktopEntry.cs) 提供。 |
-| [TrayApp.cs](../src/BPbar/TrayApp.cs) · [TrayImage.cs](../src/BPbar/TrayImage.cs) · [Palette.cs](../src/BPbar/Palette.cs) | 管理托盘生命周期与 WPF 界面定时器，将电量和连接状态绘成对应色阶的 0–100 数字图标。 |
-| [WpfWindows.cs](../src/BPbar/WpfWindows.cs) · [TrayMenu.cs](../src/BPbar/TrayMenu.cs) · [UiTheme.cs](../src/BPbar/UiTheme.cs) | 窗口、主题和菜单交互，载入[面板](../src/BPbar/Views/BatteryPanel.xaml)、[设置](../src/BPbar/Views/Settings.xaml)与[共享模板](../src/BPbar/Ui/Theme.xaml)。 |
-| [WinUI App](../src/BPbar.WinUI/App.xaml.cs) · [TrayApplication.cs](../src/BPbar.WinUI/Desktop/TrayApplication.cs) | 使用 WinUI 调度队列连接单实例入口、共用监控、托盘、设置和窗口。 |
+| [WinUI App](../src/BPbar.WinUI/App.xaml.cs) · [TrayApplication.cs](../src/BPbar.WinUI/Desktop/TrayApplication.cs) | 使用 WinUI 调度队列连接单实例入口、共用监控、托盘、设置和窗口。窗口的每显示器 DPI 感知由[应用清单](../src/BPbar.WinUI/app.manifest)声明。 |
+| [DesktopEntry.cs](../src/BPbar.WinUI/Desktop/DesktopEntry.cs) · [JsonFiles.cs](../src/BPbar.WinUI/Desktop/JsonFiles.cs) · [Startup.cs](../src/BPbar.WinUI/Desktop/Startup.cs) | 单实例协调、诊断命令、设置持久化和登录启动。 |
+| [TrayIcons.cs](../src/BPbar.WinUI/Desktop/TrayIcons.cs) · [TrayImage.cs](../src/BPbar.WinUI/Desktop/TrayImage.cs) · [Palette.cs](../src/BPbar.WinUI/Desktop/Palette.cs) | 更新通知区域图标，将电量和连接状态绘成对应色阶的 0–100 数字图标。 |
 | [WinUI 视图](../src/BPbar.WinUI/Views) · [Theme.xaml](../src/BPbar.WinUI/Ui/Theme.xaml) | 电量读数使用原生 ProgressBar，设置使用 ToggleSwitch、ComboBox、输入框与 InfoBar，右键菜单使用 MenuFlyout。 |
 | [BatteryWindow.cs](../src/BPbar.WinUI/Desktop/BatteryWindow.cs) · [PanelPresentation.cs](../src/BPbar.WinUI/Desktop/PanelPresentation.cs) | 窗口宿主管理位置与布局。呈现模块管理后台预热、等待首帧和显露窗口。 |
 | [PanelDismissal.cs](../src/BPbar.WinUI/Desktop/PanelDismissal.cs) · [PanelInputMonitor.cs](../src/BPbar.WinUI/Desktop/PanelInputMonitor.cs) | 管理打开会话、失焦、外部点击、Esc 及监听生命周期。 |
 
-`src/BPbar.Core/` 是按源码引用的共用层。两种构建都将共用代码和各自的桌面入口编译进单独的 EXE。前端在具有同步上下文的同一线程上调用 `BatteryMonitor` 并接收其通知，设备查询在线程池执行。前端负责定时触发刷新和连接检查，并在收到完成通知后安排下一次定时刷新。仅验证共用层时，`.\tools\Test.ps1 -CoreOnly` 独立编译并运行协议和后端测试。
+`src/BPbar.Core/` 按源码编译到 WinUI 应用和独立的后端测试项目。前端在具有同步上下文的同一线程上调用 `BatteryMonitor` 并接收其通知，设备查询在线程池执行。前端负责定时触发刷新和连接检查，并在收到完成通知后安排下一次定时刷新。仅验证共用层时，`.\tools\Test.ps1 -CoreOnly` 使用 .NET 10 独立编译并运行协议和后端测试。
 
 每轮读取先枚举 Windows 已知设备，首次未配置地址时用已支持的型号匹配设备。耳机和键盘读取并行，结果包含每个分项的连接状态、可空电量、采样时间、来源及诊断信息。前端调度线程接收刷新通知后更新面板和托盘。
 
@@ -34,7 +33,7 @@ BPbar 1.3.0 提供 WinUI 3 版与 WPF 参考版。WinUI 3 版以 .NET 10 构建 
 - **手动重连。** 主面板只在用户点击时发起请求。先复查目标地址的 Windows 配对及连接状态。FreeClip 按设备容器 ID 匹配经典蓝牙音频终结点，通过内核流属性请求重连。K380 向目标地址发起一次空口 HID 服务发现请求，由 Windows HID 驱动和键盘建立连接。键盘需处于可连接状态。[Windows 音频重连接口](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/kernel-streaming-considerations) · [Windows 蓝牙服务发现](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-wsalookupservicebegin-for-service-discovery)
 - **重连反馈。** 请求在后台执行，随后在约 12 秒内连续采样两次以确认连接。键盘在服务发现链路关闭后再开始采样。后端按设备地址保存当前重连状态，忽略跨越手动请求的旧连接样本。确认连上后复用新连接的电量重试流程。Windows 请求异常写入运行日志，卡片按失败提示规则更新并恢复重连按钮。诊断命令 `--devices` 和 `--snapshot` 写日志并以退出码报告异常。
 
-共用层把每个设备的失败结果关联到一次面板打开。结果返回时面板可见就使用当前打开序号，已收起就使用下一个序号。同一次打开期间刷新会保留提示。重试、确认连接和删除设备缓存都会清除该设备的旧失败提示。WPF 上报面板的打开和收起。WinUI 在首帧准备阶段读取下一次打开所需的显示状态，显露窗口后才记为本次打开。预热和取消唤出均保留待显示的提示，设置窗口触发的面板预览沿用相同流程。[重连反馈状态](../src/BPbar.Core/ReconnectFeedback.cs) · [WinUI 面板控制器](../src/BPbar.WinUI/Desktop/PanelDismissal.cs)
+共用层把每个设备的失败结果关联到一次面板打开。结果返回时面板可见就使用当前打开序号，已收起就使用下一个序号。同一次打开期间刷新会保留提示。重试、确认连接和删除设备缓存都会清除该设备的旧失败提示。WinUI 在首帧准备阶段读取下一次打开所需的显示状态，显露窗口后才记为本次打开。预热和取消唤出均保留待显示的提示，设置窗口触发的面板预览沿用相同流程。[重连反馈状态](../src/BPbar.Core/ReconnectFeedback.cs) · [WinUI 面板控制器](../src/BPbar.WinUI/Desktop/PanelDismissal.cs)
 
 ## 界面与持久化
 
@@ -52,7 +51,7 @@ WinUI 托盘实例空闲时在 DWM 隐藏状态下预合成电量面板，随后
 
 设置获得焦点时，`PanelDismissal` 读取稳定后的系统前台，以设置窗口所在屏幕作为电量面板的定位基准。预览沿用 `PanelPresentation` 的首帧渲染和一次性回退，显露时保留设置窗口焦点。预览期间，设置窗口及它拥有的弹层内的点击计为内部交互。焦点转到电量面板时，会话按普通面板规则继续。离开两者或关闭仍拥有预览的设置窗口时，收起面板并取消待完成的呈现。[设置预览验收](ui-design/WINUI-ACCEPTANCE.md#2026-12-02-设置窗口预览)
 
-`app/settings.json` 保存设备地址、主题、断联显示、托盘模式、刷新间隔与删除缓存列表。设置通过同目录临时文件替换。登录启动使用当前用户的 Windows `Run` 项。为兼容旧版，程序保留原单实例通信对象名和旧启动项识别。诊断日志与最新快照在应用目录上一级的 `intermediates/runtime/`。WinUI 自包含版本以实际 EXE 的启动目录定位 `settings.json`，便于和 WPF 版本共用原设置文件。
+`app/settings.json` 保存设备地址、主题、断联显示、托盘模式、刷新间隔与删除缓存列表。设置通过同目录临时文件替换。登录启动使用当前用户的 Windows `Run` 项。为兼容旧版，程序保留原单实例通信对象名和旧启动项识别。诊断日志与最新快照在应用目录上一级的 `intermediates/runtime/`。WinUI 自包含版本以实际 EXE 的启动目录定位 `settings.json`，可继续读取旧版设置文件。
 
 切换主题、断联设备显示和托盘模式后，设置文件立即更新，面板和托盘随即重绘。登录启动开关直接更新当前用户的 Windows 启动项。刷新间隔只调整定时器，正在读取电量时用新间隔安排下一次定时刷新。所有变更在同一个 UI 线程串行处理，跳过相同选项和边界处的重复加减。文本输入合并约 250 毫秒内的连续编辑，关闭窗口或离开输入框前会立即提交有效输入。写入失败时恢复对应控件的上一个生效值，并在窗口内显示错误。
 
@@ -62,15 +61,17 @@ WinUI 默认 `TextBox` 模板把编辑区拉伸到字段高度，文字从顶部
 
 设置下拉的字段、浮层、选中底色与短竖条共用主题资源。收起和展开态的文字水平内缩量均为 16 DIP。浮层的垂直留白由 `ItemsPresenter.Margin` 提供，WinUI 在计算选中行位置时会计入它。选中底色和竖条绑定 `ComboBoxItem.IsSelected`，悬停、按压及焦点反馈由控件模板另外处理。这样方向键移动时仍可辨认已应用的选项。[WinUI 浮层布局实现](https://github.com/microsoft/microsoft-ui-xaml/blob/main/dxaml/xcp/dxaml/lib/ComboBox_Partial.cpp)
 
-鼠标点击也会让控件获得键盘焦点，原模板的焦点触发器因此会高亮边框。共享模板现在使用在键盘导航时显示的虚线焦点样式，控件普通边框也适用于选项列表展开时。[WPF 焦点视觉样式](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/styling-for-focus-in-controls-and-focusvisualstyle)
+WinUI 应用配置虚线焦点样式，键盘导航时显示焦点提示。鼠标点击控件或展开选项列表时沿用控件的普通边框。
 
 ## 构建与验证
 
-从仓库根目录运行 `Build.ps1 -WinUI` 生成 `app/BPbar-WinUI.exe`。使用 `Test.ps1 -WinUI` 运行共用、WPF 和 WinUI 测试。WinUI 使用锁定的 SDK 和 NuGet 版本，测试入口编译到独立的发布目录。常规发布只编译应用入口。[构建命令](../README.md#构建与验证)
+从仓库根目录运行 `Build.ps1` 生成 `app/BPbar-WinUI.exe`。`Test.ps1` 运行协议、后端、配置兼容、托盘绘图和 WinUI 测试。构建和测试共用根目录的 SDK 版本锁定。WinUI 使用锁定的 NuGet 版本，测试入口编译到独立的发布目录。常规发布只编译应用入口。两个脚本仍接受 `-WinUI` 参数。[构建命令](../README.md#构建与验证)
 
 ### WinUI 3 验证
 
 [验收记录](ui-design/WINUI-ACCEPTANCE.md)列出 WinUI 自动回归、离屏渲染、桌面操作和蓝牙实机的各自覆盖范围。
+
+移除 WPF 参考实现后，WinUI x64 单文件发布构建通过。自动验证通过 166 项断言，其中协议 17 项、后端 34 项、WinUI 套件 115 项。WinUI 套件包含原有的配置兼容和托盘绘图检查，并生成深浅主题四档比例的离屏渲染。仅含新 EXE 的目录通过 `--devices` 验证，退出码为 0 并生成可解析的设备列表。本次验证未复测真实设备电量和重连。发布时使用本机缓存的锁定依赖，NuGet 漏洞数据源未能访问（`NU1900`）。
 
 ### WPF 历史验证
 

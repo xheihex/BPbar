@@ -17,10 +17,11 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- Use the WinUI XAML targets without importing the .NET SDK's WinFX targets. -->
     <ImportFrameworkWinFXTargets>true</ImportFrameworkWinFXTargets>
     <ImplicitUsings>disable</ImplicitUsings>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <ApplicationManifest>../BPbar/app.manifest</ApplicationManifest>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The manifest sets PerMonitorV2 before the WinUI dispatcher creates any HWNDs. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -29,12 +30,12 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
     <Compile Include="../BPbar.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
-    <Compile Include="../BPbar/DesktopEntry.cs;../BPbar/JsonFiles.cs;../BPbar/Palette.cs;../BPbar/Startup.cs;../BPbar/TrayIcons.cs;../BPbar/TrayImage.cs;../BPbar/TrayPlacement.cs" Link="Desktop/%(Filename)%(Extension)" />
   </ItemGroup>
   <PropertyGroup Condition="'$(BPbarWinUiTests)' == 'true'">
     <StartupObject>BPbar.WinUI.WinUiTests</StartupObject>
   </PropertyGroup>
   <ItemGroup Condition="'$(BPbarWinUiTests)' == 'true'">
+    <Compile Include="../../tests/DisplayTests.cs" Link="Tests/DisplayTests.cs" />
     <Compile Include="../../tests/WinUiTests.cs" Link="Tests/WinUiTests.cs" />
   </ItemGroup>
 </Project>

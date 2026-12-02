@@ -11,24 +11,7 @@ if ([IO.Path]::GetFileName($OutputFile) -ne $applicationFile) {
     throw "Choose an output directory and keep the filename $applicationFile so WinUI can load its resources."
 }
 
-function Resolve-BuildDirectory([string]$Path) {
-    $directory = Get-Item -LiteralPath $Path
-    $fullPath = $directory.FullName
-    # NuGet replaces files atomically. Use the target volume when an ancestor is a junction.
-    while ($directory) {
-        if ($directory.LinkType -in 'Junction', 'SymbolicLink') {
-            $target = @($directory.Target)[0]
-            if (-not [IO.Path]::IsPathRooted($target)) { $target = Join-Path $directory.Parent.FullName $target }
-            $physical = Resolve-BuildDirectory $target
-            $relative = $fullPath.Substring($directory.FullName.Length).TrimStart([char[]]@('\', '/'))
-            if ($relative) { return Join-Path $physical $relative }
-            return $physical
-        }
-        $directory = $directory.Parent
-    }
-    return $fullPath
-}
-
+. (Join-Path $PSScriptRoot 'Resolve-BuildDirectory.ps1')
 $projectRoot = Resolve-BuildDirectory (Split-Path -Parent $PSScriptRoot)
 $work = Join-Path $projectRoot 'intermediates\winui3-redesign'
 $publish = Join-Path $work $(if ($TestSuite) { 'tests\publish' } else { 'publish' })

@@ -36,6 +36,7 @@ internal sealed class WinUiTests : App
         log = output;
         try
         {
+            DisplayTests.Run(Files.AppDir, Check);
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Application.Start(parameters =>
             {

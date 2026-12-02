@@ -7,8 +7,7 @@ namespace BPbar
 {
     internal sealed class Palette
     {
-        public bool Dark;
-        public Color Background, Card, Text, Muted, Border, Track, Button;
+        public bool Dark { get; private init; }
         public static Palette For(string theme)
         {
             bool dark = theme == "Dark";
@@ -17,9 +16,7 @@ namespace BPbar
                 try { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) dark = key != null && Convert.ToInt32(key.GetValue("AppsUseLightTheme", 1)) == 0; }
                 catch { dark = false; }
             }
-            return dark
-                ? new Palette { Dark=true, Background=Color.FromArgb(23,26,32), Card=Color.FromArgb(34,38,46), Text=Color.FromArgb(239,242,248), Muted=Color.FromArgb(150,158,173), Border=Color.FromArgb(58,64,76), Track=Color.FromArgb(60,66,79), Button=Color.FromArgb(46,53,66) }
-                : new Palette { Background=Color.FromArgb(244,247,251), Card=Color.White, Text=Color.FromArgb(30,40,58), Muted=Color.FromArgb(110,121,139), Border=Color.FromArgb(219,226,236), Track=Color.FromArgb(229,235,242), Button=Color.FromArgb(233,239,248) };
+            return new Palette { Dark = dark };
         }
 
         public Color Level(int? percent, bool connected)
