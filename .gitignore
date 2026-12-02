@@ -1,6 +1,7 @@
 /app/*.exe
 /app/settings.json
 /backups/
+/dependency/
 /evidence/
 /intermediates/
 *.tmp
