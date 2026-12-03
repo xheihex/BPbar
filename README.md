@@ -4,17 +4,17 @@ Windows 后台电量程序，直接读取 HUAWEI FreeClip 和 Logitech K380，�
 
 ## 使用
 
-构建后运行 `app/BPbar-WinUI.exe`。也可将这个单文件复制到 Windows x64 的可写目录运行。保留现有配置时，一并复制 EXE 同目录的 `settings.json`。切换版本前先从右键菜单退出当前 BPbar。
+构建后运行 `app/BPbar.exe`。便携版是 Windows x64 原生 EXE，仅使用 Windows 自带组件，直接运行时不会解包。将它复制到可写目录即可运行。要沿用已有配置时，一并复制 EXE 同目录的 `settings.json`。切换版本前先从右键菜单退出当前 BPbar。
 
 点击通知区域的电量图标打开面板。面板在首帧完成后显示已有电量，后台刷新随后更新读数。点击面板外或按 Esc 收起。面板右键菜单打开时，先按 Esc 关闭菜单。右键托盘图标可以刷新、打开设置或退出。重复运行程序会唤出已有实例。
 
 主面板左下角提供设置入口，刷新时间位于“立即刷新”上方。“BPbar · 设置”中的每项修改会自动应用和保存，右上角可以关闭窗口，切换到其他窗口时设置仍保持打开。
 
-WinUI 3 版在设置窗口获得焦点时同时显示电量面板，可以直接预览主题和断联设备显示的变化。切换到其他应用、最小化或关闭设置时，预览收起。回到设置时，面板再次显示。
+设置窗口获得焦点时同时显示电量面板，可以直接预览主题和断联设备显示的变化。切换到其他应用、最小化或关闭设置时，预览收起。回到设置时，面板再次显示。
 
 FreeClip 的左耳、右耳和充电盒合并在一张设备卡片，K380 单独显示。设置窗口可调整：
 
-- 登录 Windows 后在后台启动。启动应用列表中的名称为 `BPbar`，启动项指向当前 EXE 路径。移动 EXE 后，在新位置运行程序并重新启用该项。
+- 登录 Windows 后在后台启动。手动启用时，程序在当前用户的 Windows 启动项中登记 `BPbar` 并指向当前 EXE。移动 EXE 后，在新位置运行程序并重新启用该项。
 - 浅色、深色或跟随 Windows 应用主题。系统主题变化后自动更新。
 - 断联设备保留变灰或隐藏。
 - 一个图标显示所有已连接设备的最低电量，或每台设备一个图标。
@@ -22,7 +22,7 @@ FreeClip 的左耳、右耳和充电盒合并在一张设备卡片，K380 单独
 
 用加减按钮调整间隔会立即生效。键入秒数后短暂停顿、按 Enter 或离开输入框也会应用有效数值。输入超出范围时，程序继续使用上一个有效间隔。
 
-主题、断联设备和托盘图标用设置行右侧的下拉框选择。当前选项用左侧短色条标出。键盘可用方向键移动焦点、Enter 应用、Esc 关闭候选列表。
+主题、断联设备和托盘图标用设置行右侧的圆角下拉框选择。当前选项用左侧短色条标出。键盘可用方向键移动焦点、Enter 应用、Esc 关闭候选列表。
 
 FreeClip 或 K380 连接电脑后，BPbar 每台设备最多尝试读取 3 次（首次读取后，分别等 2 秒和 4 秒再试）。读到电量、设备明确报告电量不可用，或设备断开，都会停止重试。程序每两秒被动查看 Windows 已知的连接状态，断开会刷新显示，状态不变时按设置的间隔读取电量。
 
@@ -40,33 +40,38 @@ FreeClip 或 K380 连接电脑后，BPbar 每台设备最多尝试读取 3 次�
 
 ## 构建与验证
 
-BPbar 使用 WinUI 3、[global.json](global.json) 指定的 .NET SDK 10.0.404 和锁定的 NuGet 依赖。Release 构建生成 Windows x64 自包含单文件 `app/BPbar-WinUI.exe`。
+默认构建使用 [global.json](global.json) 指定的 .NET SDK 10.0.404、MSVC x64 工具链及 Windows SDK，使用 Native AOT 生成 `app/BPbar.exe`。开发者可通过 Visual Studio 2022 或更高版本的「使用 C++ 的桌面开发」工作负载提供链接环境。发布时只需复制 EXE，PDB 和编译缓存位于 `intermediates/portable-single-exe/`。
 
 ```powershell
 .\tools\Build.ps1
-.\tools\Test.ps1
+.\tools\Test.ps1 -PortableUI
+.\tools\Test-PortableRelease.ps1 -Executable .\app\BPbar.exe
 ```
 
-如果 SDK 未加入 PATH，可在上述命令中加 `-DotNetPath` 并传入 `dotnet.exe` 的完整路径。使用 `Build.ps1 -OutputPath` 可输出到另一个目录，文件名须为 `BPbar-WinUI.exe`，供 WinUI 加载内嵌资源。
+如果 SDK 未加入 PATH，可在上述命令中加 `-DotNetPath` 并传入 `dotnet.exe` 的完整路径。使用 `Build.ps1 -OutputPath` 可指定其他 EXE 路径。
 
-`Test.ps1` 运行协议、后端、配置兼容、托盘绘图及 WinUI 界面回归。已有的 `-WinUI` 构建和测试命令仍可使用。日志与离屏预览位于 `intermediates/verification/`。
+使用 `Build.ps1 -WinUI` 可构建原 WinUI 3 版 `app/BPbar-WinUI.exe`，它首次运行时会解包。此模式指定 `-OutputPath` 时文件名需保持 `BPbar-WinUI.exe`。`Test.ps1 -WinUI` 运行协议、后端、配置兼容、托盘绘图及 WinUI 界面回归，日志与离屏预览位于 `intermediates/verification/`。
+
+`Test.ps1 -PortableUI` 加测便携版的隐藏预绘制、焦点、设置和下拉。其测试 EXE 和日志位于 `intermediates/verification/portable-ui/`。
+
+运行便携发布验证时先从托盘退出 BPbar。脚本把 EXE 复制到隔离目录，检查后台启动、旧配置、诊断 JSON、临时目录和登录启动项。
 
 蓝牙读取、重连、刷新状态和电量计算的共用源码位于 [BPbar.Core](src/BPbar.Core)。改动这些代码时，可以运行 `.\tools\Test.ps1 -CoreOnly` 单独验证协议及后端。
 
 可选启动参数
 
 ```powershell
-.\app\BPbar-WinUI.exe --background  # 只在后台启动
-.\app\BPbar-WinUI.exe --settings    # 打开正常设置窗口
-.\app\BPbar-WinUI.exe --snapshot    # 读取一次，写入运行快照后退出
-.\app\BPbar-WinUI.exe --devices     # 导出已配对设备列表
+.\app\BPbar.exe --background  # 只在后台启动
+.\app\BPbar.exe --settings    # 打开设置窗口
+.\app\BPbar.exe --snapshot    # 读取一次，导出 latest.json
+.\app\BPbar.exe --devices     # 导出 devices.json
 ```
 
-设置保存在 EXE 同目录的 `settings.json`。运行日志和最近一次快照位于应用目录上一级的 `intermediates/runtime/`。本机设置、生成产物、设备验证原始记录及恢复备份由 Git 忽略。
+便携版在 EXE 同目录保存 `settings.json`，日常轮询将读数保存在内存。显式诊断命令会把对应 JSON 也导出到 EXE 同目录。便携版的应用错误通过 Windows 调试输出报告。原 WinUI 版的运行日志及快照仍位于应用目录上一级的 `intermediates/runtime/`。本机设置、生成产物、设备验证原始记录及恢复备份由 Git 忽略。
 
 ## 项目文档
 
 - [AI 开发规范](AGENTS.md) 说明目录结构、新功能与问题修复流程，以及开发时的文档更新要求。
 - [软件需求](docs/requirements.md) 记录功能、交互和验收条件。
 - [设计与实现](docs/design-and-implementation.md) 说明模块、连接状态、界面及验证。
-- [界面设计规范](docs/ui-design/README.md) · [WinUI 3 验收](docs/ui-design/WINUI-ACCEPTANCE.md) · [WPF 界面历史验收](docs/ui-design/ACCEPTANCE.md) · [早期电量验证](docs/battery-ui-validation.md)
+- [界面设计规范](docs/ui-design/README.md) · [便携版 UI 实现](docs/ui-design/PORTABLE-IMPLEMENTATION.md) · [WinUI 3 验收](docs/ui-design/WINUI-ACCEPTANCE.md) · [WPF 界面历史验收](docs/ui-design/ACCEPTANCE.md) · [早期电量验证](docs/battery-ui-validation.md)

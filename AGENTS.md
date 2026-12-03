@@ -1,6 +1,6 @@
 # BPbar AI 开发规范
 
-本文件适用于整个 BPbar 仓库。BPbar 是 Windows x64 蓝牙电量监控程序，使用 C#、WinUI 3 和 .NET 10。电量监控与工作区中的 L2HC 音频研究各自独立。
+本文件适用于整个 BPbar 仓库。BPbar 是使用 C# 和 .NET 10 的 Windows x64 蓝牙电量监控程序。默认便携版使用 Win32 和 Native AOT，仓库也保留 WinUI 3 入口。电量监控与工作区中的 L2HC 音频研究各自独立。
 
 ## 项目结构
 
@@ -8,6 +8,7 @@
 | --- | --- |
 | `src/BPbar.Core/` | 共用的 C# 源码，包括 Windows 蓝牙枚举、设备读数和重连、电量模型、限次重试及刷新状态。 |
 | `src/BPbar.Core/BatteryMonitor.cs` | 协调连接变化、定时或手动刷新、重连和设备缓存，通过回调保存数据并通知前端。 |
+| `src/BPbar.Portable/` | 便携版启动、同目录配置、Windows 原生窗口与托盘。运行时只使用系统组件。 |
 | `src/BPbar.WinUI/` | WinUI 3 界面和窗口宿主，含主题资源、面板首帧呈现与失焦收起模块、设置窗口和原生菜单。 |
 | `src/BPbar.WinUI/Desktop/` | 单实例协调、诊断命令、登录启动和 JSON 持久化，以及托盘、桌面窗口和输入监听。 |
 | `src/BPbar.WinUI/Views/`、`src/BPbar.WinUI/Ui/Theme.xaml` | 面板、设置、菜单视图及共享主题模板。 |
@@ -39,13 +40,14 @@
 
 ## 构建与验收
 
-从 BPbar 仓库根目录构建并验证 WinUI 3 版。
+从 BPbar 仓库根目录构建和验证便携版。
 
 ```powershell
 .\tools\Build.ps1
-.\tools\Test.ps1
+.\tools\Test.ps1 -PortableUI
+.\tools\Test-PortableRelease.ps1 -Executable .\app\BPbar.exe
 ```
 
-WinUI 3 产物为 `app/BPbar-WinUI.exe`。已有命令中的 `-WinUI` 仍可使用。仅验证共用层时使用 `Test.ps1 -CoreOnly`。校验构建可使用 `-OutputPath` 指定任务中间目录，输出保留文件名 `BPbar-WinUI.exe`。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
+便携版产物为 `app/BPbar.exe`。便携界面实现及验收记录见[便携版 UI 实现](docs/ui-design/PORTABLE-IMPLEMENTATION.md)。通过 `Build.ps1 -WinUI` 切换至 WinUI 3 构建，产物为 `app/BPbar-WinUI.exe`，用 `Test.ps1 -WinUI` 运行相应回归。可使用 `-OutputPath` 指定校验产物目录，WinUI 3 构建需保留文件名 `BPbar-WinUI.exe`。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
 
 代码交付前检查受影响的正常入口与边界，并根据任务安排运行构建和现有测试。文档改动检查链接和说明是否与当前实现一致。交付说明列出行为变更、更新过的文档及已完成的验证。

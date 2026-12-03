@@ -41,7 +41,7 @@ namespace BPbar
                 KeyboardBatteryReading result = new KeyboardBatteryReading();
                 result.Address = Normalize(address);
                 BLUETOOTH_DEVICE_INFO info = new BLUETOOTH_DEVICE_INFO();
-                info.dwSize = (uint)Marshal.SizeOf(typeof(BLUETOOTH_DEVICE_INFO));
+                info.dwSize = (uint)Marshal.SizeOf<BLUETOOTH_DEVICE_INFO>();
                 ulong numericAddress;
                 if (!ulong.TryParse(result.Address, System.Globalization.NumberStyles.HexNumber,
                     System.Globalization.CultureInfo.InvariantCulture, out numericAddress))

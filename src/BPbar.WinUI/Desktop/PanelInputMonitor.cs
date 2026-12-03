@@ -31,6 +31,8 @@ internal sealed class PanelInputMonitor : IPanelInputMonitor
     }
 
     public IntPtr Foreground => GetForegroundWindow();
+    internal bool IsWatchingForeground => foregroundHook != IntPtr.Zero;
+    internal bool IsWatchingPointer => mouseHook != IntPtr.Zero;
 
     public bool IsOwnedBy(IntPtr target, IntPtr owner) =>
         target != IntPtr.Zero && (target == owner || GetAncestor(target, RootOwner) == owner);

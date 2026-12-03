@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>BPbar</AssemblyName>
+    <AssemblyTitle>BPbar</AssemblyTitle>
+    <Product>BPbar</Product>
+    <RootNamespace>BPbar</RootNamespace>
+    <Version>1.3.0</Version>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);BPBAR_PORTABLE</DefineConstants>
+    <ApplicationManifest>../BPbar.WinUI/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../BPbar.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <Compile Include="../BPbar.WinUI/Desktop/Palette.cs" Link="Desktop/Palette.cs" />
+    <Compile Include="../BPbar.WinUI/Desktop/PanelInputMonitor.cs" Link="Desktop/PanelInputMonitor.cs" />
+    <Compile Include="../BPbar.WinUI/Desktop/TrayPlacement.cs" Link="Desktop/TrayPlacement.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(BPbarPortableUiTests)' == 'true'">
+    <StartupObject>BPbar.Portable.PortableUiTests</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BPbarPortableUiTests)' == 'true'">
+    <Compile Include="../../tests/Portable*UiTests.cs" Link="Tests/%(Filename)%(Extension)" />
+    <Compile Include="../../tests/PortablePanelPresentationTests.cs" Link="Tests/PortablePanelPresentationTests.cs" />
+    <Compile Include="../../tests/PortableSettingsTests.cs" Link="Tests/PortableSettingsTests.cs" />
+  </ItemGroup>
+</Project>

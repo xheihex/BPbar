@@ -6,12 +6,16 @@ namespace BPbar
 {
     internal static class Files
     {
-        // A self-extracting publish can load assemblies from its bundle cache.
+        // The executable directory is independent of the working directory and any bundle cache.
         public static readonly string AppDir = Path.GetDirectoryName(Environment.ProcessPath);
+        public static readonly string SettingsFile = Path.Combine(AppDir, "settings.json");
+#if BPBAR_PORTABLE
+        public static void Log(string message) => System.Diagnostics.Trace.WriteLine(message);
+#else
         public static readonly string Root = Path.GetDirectoryName(AppDir.TrimEnd(Path.DirectorySeparatorChar))
             ?? Path.GetPathRoot(AppDir);
         public static readonly string Runtime = Path.Combine(Root, "intermediates", "runtime");
-        public static readonly string SettingsFile = Path.Combine(AppDir, "settings.json");
+
         public static void Log(string message)
         {
             try
@@ -24,5 +28,6 @@ namespace BPbar
             }
             catch { }
         }
+#endif
     }
 }

@@ -1,6 +1,18 @@
 # BPbar 设计与实现
 
-BPbar 1.3.0 使用 WinUI 3 和 .NET 10，发布为 Windows x64 自包含单文件。面板、设置和菜单沿用 UI 2 原型，Windows 通知区域使用 `NotifyIcon`。[界面规范与原型](ui-design/README.md) · [软件需求](requirements.md)
+BPbar 1.3.0 的默认便携版使用 Win32 和 .NET 10 Native AOT，发布为 Windows x64 原生 EXE。原有 WinUI 3 版仍可单独构建。两个入口共用蓝牙、电量、显示状态及重连逻辑。[界面规范与原型](ui-design/README.md) · [软件需求](requirements.md)
+
+## 便携版
+
+WinUI 3 的托管单文件发布要求在首次启动时展开 Windows App SDK 的原生库和资源。便携版通过系统 Win32 窗口、绘图和通知区域接口实现界面。Native AOT 在发布时裁剪未使用的托管代码，并把所需的 .NET 原生运行库链接进 EXE。[WinUI 单文件发布](https://learn.microsoft.com/windows/apps/package-and-deploy/unpackage-winui-app#single-file-exe) · [Native AOT 发布](https://learn.microsoft.com/dotnet/core/deploying/native-aot/)
+
+[便携入口](../src/BPbar.Portable/Program.cs)沿用单实例通信对象名称，支持普通启动、后台启动、设置窗口和诊断。依据实际 EXE 所在目录读取旧版配置。源生成 JSON 序列化器保留公开字段、数值枚举和旧版诊断时间格式。正常轮询的快照只驻留在内存，错误进入调试输出。设置更新先写入 EXE 同目录的独立临时文件，再替换 `settings.json`，最后清理临时文件。诊断模式分别导出同目录下的 `devices.json` 和 `latest.json`。
+
+现有登录启动命令可继续由 Windows 调用。在便携版打开或刷新时仅读取本机启动项。主动开启登录启动会登记当前便携 EXE，关闭只移除此 EXE 自己登记的命令。[便携登录启动](../src/BPbar.Portable/PortableStartup.cs)
+
+蓝牙音频重连直接通过 Windows Core Audio 和 DeviceTopology 的原生 COM 接口定位终结点，保留原先的设备容器匹配与请求路径。
+
+便携版的界面功能对照、窗口实现和界面验收集中记录在[便携版 UI 实现](ui-design/PORTABLE-IMPLEMENTATION.md)。
 
 ## 模块与数据流
 
@@ -19,7 +31,7 @@ BPbar 1.3.0 使用 WinUI 3 和 .NET 10，发布为 Windows x64 自包含单文�
 | [BatteryWindow.cs](../src/BPbar.WinUI/Desktop/BatteryWindow.cs) · [PanelPresentation.cs](../src/BPbar.WinUI/Desktop/PanelPresentation.cs) | 窗口宿主管理位置与布局。呈现模块管理后台预热、等待首帧和显露窗口。 |
 | [PanelDismissal.cs](../src/BPbar.WinUI/Desktop/PanelDismissal.cs) · [PanelInputMonitor.cs](../src/BPbar.WinUI/Desktop/PanelInputMonitor.cs) | 管理打开会话、失焦、外部点击、Esc 及监听生命周期。 |
 
-`src/BPbar.Core/` 按源码编译到 WinUI 应用和独立的后端测试项目。前端在具有同步上下文的同一线程上调用 `BatteryMonitor` 并接收其通知，设备查询在线程池执行。前端负责定时触发刷新和连接检查，并在收到完成通知后安排下一次定时刷新。仅验证共用层时，`.\tools\Test.ps1 -CoreOnly` 使用 .NET 10 独立编译并运行协议和后端测试。
+`src/BPbar.Core/` 按源码编译到便携版、WinUI 版和独立的后端测试项目。前端在具有同步上下文的同一线程上调用 `BatteryMonitor` 并接收其通知，设备查询在线程池执行。前端负责定时触发刷新和连接检查，并在收到完成通知后安排下一次定时刷新。仅验证共用层时，`.\tools\Test.ps1 -CoreOnly` 使用 .NET 10 独立编译并运行协议和后端测试。
 
 每轮读取先枚举 Windows 已知设备，首次未配置地址时用已支持的型号匹配设备。耳机和键盘读取并行，结果包含每个分项的连接状态、可空电量、采样时间、来源及诊断信息。前端调度线程接收刷新通知后更新面板和托盘。
 
@@ -65,7 +77,17 @@ WinUI 应用配置虚线焦点样式，键盘导航时显示焦点提示。鼠�
 
 ## 构建与验证
 
-从仓库根目录运行 `Build.ps1` 生成 `app/BPbar-WinUI.exe`。`Test.ps1` 运行协议、后端、配置兼容、托盘绘图和 WinUI 测试。构建和测试共用根目录的 SDK 版本锁定。WinUI 使用锁定的 NuGet 版本，测试入口编译到独立的发布目录。常规发布只编译应用入口。两个脚本仍接受 `-WinUI` 参数。[构建命令](../README.md#构建与验证)
+从仓库根目录运行 `Build.ps1` 生成 `app/BPbar.exe`，构建要求 .NET SDK、MSVC x64 工具链和 Windows SDK。`Build.ps1 -WinUI` 生成原版 `app/BPbar-WinUI.exe`。`Test.ps1 -CoreOnly` 运行协议和后端测试，`Test.ps1 -PortableUI` 加测便携窗口，`Test.ps1 -WinUI` 加测原 WinUI 配置兼容、托盘绘图和界面。构建和测试共用根目录的 SDK 版本锁定。[构建命令](../README.md#构建与验证)
+
+### 便携版验证
+
+Release x64 Native AOT EXE 为 3,138,560 字节（3.14 MB），无需运行时解包。PE 静态导入只列出 Windows 随附的 DLL 与 UCRT API 集。使用 `Test-PortableRelease.ps1` 从仅有 EXE 的隔离目录启动，首轮刷新只写同目录配置。带 BOM 的旧配置保留原主题、刷新间隔、显示偏好和移除缓存。两项诊断均生成同目录 JSON，退出码分别为 0 和 0。测试期间应用未在工作目录、临时目录或指定的解包路径生成文件，未更改登录启动项。
+
+在本机桌面通过 Win32 消息验证了已有后台实例响应设置唤出请求、增加刷新间隔后保存、关闭再打开时保留配置，以及普通重复启动唤出电量面板后按 Esc 收起。以隐藏方式启动时，Windows 的初始窗口状态可影响首次显示调用。便携版在窗口仍隐藏时按请求的方式重新显示。
+
+共用协议和后端分别通过 17 项和 34 项断言，原 WinUI 版通过 115 项断言。通过只读 Native AOT 探针验证了 Windows 音频终结点查找及设备拓扑访问。真实断开后的蓝牙重连仍待实测。
+
+2026-12-03 排版修订后，3,184,128 字节的 EXE 再次通过隔离发布验证。仅 EXE 后台启动和首轮刷新只生成同目录配置。诊断快照返回 2，表示部分设备读数缺失。工作目录、临时目录、解包路径及登录启动项检查通过。[排版验收](ui-design/PORTABLE-IMPLEMENTATION.md#验证)
 
 ### WinUI 3 验证
 
