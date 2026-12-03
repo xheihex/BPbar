@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1364" height="1040" viewBox="0 0 1364 1040" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1364" height="1332" viewBox="0 0 1364 1332" role="img" aria-labelledby="title description">
   <title id="title">BPbar WinUI 3 界面原型</title>
   <desc id="description">电量面板、设置窗口及其底部居中的项目仓库链接、托盘菜单、设置下拉、断联设备的重连反馈，以及设置获得焦点时的浅色桌面预览。电量和时间为示例。</desc>
   <!--
@@ -42,7 +42,7 @@
       --button: #2E3542;
       --hover: #303A49;
       --track: #3C424F;
-      --battery: #48B893;
+      --battery: #187B56;
       --error: #EF7782;
       --caption: #202020;
     }
@@ -91,7 +91,11 @@
     .rule { fill: none; stroke: var(--outline); }
     .glyph { fill: none; stroke: var(--secondary); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
     .caption-glyph { stroke: var(--text); }
-    .keyboard-focus { fill: none; stroke: var(--secondary); stroke-dasharray: 2 2; }
+    .keyboard-focus { fill: none; stroke: var(--text); stroke-width: 2; }
+    .battery-low { fill: #BE3541; }
+    .battery-mid { fill: #9D6410; }
+    .offline { fill: #515867; }
+    .icon-value { fill: white; text-anchor: middle; font: bold 17px 'Segoe UI', sans-serif; }
     .repo-link { fill: var(--text); }
     .repo-link text { font-family: 'Segoe UI', sans-serif; text-decoration: underline; }
   </style>
@@ -107,29 +111,29 @@
       <rect x="488" y="650" width="836" height="350" rx="12"/>
     </clipPath>
 
+    <rect id="multi-unit-card" class="surface" x=".5" y=".5" width="375" height="120" rx="10"/>
+    <rect id="single-battery-card" class="surface" x=".5" y=".5" width="375" height="97" rx="10"/>
     <g id="battery-panel">
       <rect class="window panel" x=".5" y=".5" width="415" height="341" rx="10"/>
 
-      <rect class="surface" x="20.5" y="20.5" width="375" height="120" rx="10"/>
-      <text class="device" x="36" y="46">HUAWEI FreeClip</text>
-      <text class="small quiet end" x="380" y="46">已连接</text>
+      <use href="#multi-unit-card" x="20" y="20"/>
+      <text class="device" x="36" y="46">多子单元设备</text>
       <text class="small quiet" x="36" y="75">左耳</text>
       <text class="small quiet" x="156" y="75">右耳</text>
       <text class="small quiet" x="276" y="75">充电盒</text>
       <text class="quiet" x="36" y="103">未连接</text>
-      <text class="reading" x="156" y="103">81%</text>
+      <text class="reading" x="156" y="103">18%</text>
       <text class="reading" x="276" y="103">100%</text>
       <rect class="track" x="36" y="121" width="104" height="4" rx="2"/>
       <rect class="track" x="156" y="121" width="104" height="4" rx="2"/>
-      <rect class="battery" x="156" y="121" width="84" height="4" rx="2"/>
+      <rect class="battery-low" x="156" y="121" width="18.7" height="4" rx="2"/>
       <rect class="battery" x="276" y="121" width="104" height="4" rx="2"/>
 
-      <rect class="surface" x="20.5" y="152.5" width="375" height="97" rx="10"/>
-      <text class="device" x="36" y="178">Logitech K380</text>
-      <text class="small quiet end" x="380" y="178">已连接</text>
-      <text class="reading" x="36" y="216">90%</text>
+      <use href="#single-battery-card" x="20" y="152"/>
+      <text class="device" x="36" y="178">单电量设备</text>
+      <text class="reading" x="36" y="216">35%</text>
       <rect class="track" x="146" y="214" width="234" height="4" rx="2"/>
-      <rect class="battery" x="146" y="214" width="211" height="4" rx="2"/>
+      <rect class="battery-mid" x="146" y="214" width="81.9" height="4" rx="2"/>
 
       <rect class="button" x="20.5" y="286.5" width="63" height="35" rx="6"/>
       <text class="middle" x="52" y="304">设置</text>
@@ -184,27 +188,27 @@
     </g>
 
     <g id="reconnect-card">
-      <rect class="surface" x=".5" y=".5" width="375" height="95" rx="10"/>
-      <text class="device" x="16" y="30">Logitech K380</text>
-      <text class="quiet" x="16" y="68">未连接</text>
-      <rect class="track" x="126" y="66" width="234" height="4" rx="2"/>
+      <use href="#single-battery-card"/>
+      <text class="device" x="16" y="26">单电量设备</text>
+      <text class="quiet" x="16" y="64">未连接</text>
+      <rect class="track" x="126" y="62" width="234" height="4" rx="2"/>
     </g>
     <g id="reconnect-actions">
-      <rect class="button" x="256.5" y="16.5" width="60" height="27" rx="6"/>
-      <text class="small middle" x="286" y="30">重新连接</text>
-      <rect class="button" x="321.5" y="16.5" width="38" height="27" rx="6"/>
-      <text class="small middle" x="341" y="30">删除</text>
+      <rect class="button" x="256.5" y="12.5" width="60" height="27" rx="6"/>
+      <text class="small middle" x="286" y="26">重新连接</text>
+      <rect class="button" x="321.5" y="12.5" width="38" height="27" rx="6"/>
+      <text class="small middle" x="341" y="26">删除</text>
     </g>
   </defs>
 
-  <rect width="1364" height="1040" fill="#0F1217"/>
+  <rect width="1364" height="1332" fill="#0F1217"/>
   <text x="40" y="48" font-size="29" font-weight="600">BPbar 界面原型</text>
   <text class="quiet" x="40" y="83">WinUI 3 · 电量与更新时间为示例</text>
   <path class="rule" d="M40 108.5h1284"/>
 
   <text class="section" x="40" y="132">电量面板</text>
   <use href="#battery-panel" x="40" y="152"/>
-  <text class="quiet" x="40" y="517">单耳在线时设备显示已连接，离线耳单独显示未连接。</text>
+  <text class="quiet" x="40" y="517">各分项独立显示电量或未连接。</text>
 
   <text class="section" x="488" y="132">设置窗口</text>
   <use href="#settings-window" x="488" y="152"/>
@@ -242,23 +246,21 @@
     <text x="96" y="62">浅色（白色）</text>
     <text x="96" y="98">深色（黑色）</text>
   </g>
-  <text class="quiet small" x="1040" y="571">原位覆盖。短竖条标记当前值，虚线标记键盘焦点。</text>
+  <text class="quiet small" x="1040" y="571">短竖条标记当前值，实线轮廓标记键盘焦点。</text>
 
   <path class="rule" d="M40 597.5h1284"/>
   <text class="section" x="40" y="625">保留的断联设备</text>
   <use href="#reconnect-card" x="40" y="650"/>
-  <text class="small quiet end" x="288" y="680">未连接</text>
   <use href="#reconnect-actions" x="40" y="650"/>
 
   <use href="#reconnect-card" x="40" y="754"/>
-  <text class="small quiet end" x="288" y="784">连接中…</text>
   <use href="#reconnect-actions" x="40" y="754" opacity=".48"/>
 
   <use href="#reconnect-card" x="40" y="858"/>
-  <text class="small error end" x="288" y="888">连接失败</text>
+  <text class="small error end" x="288" y="884">连接失败</text>
   <use href="#reconnect-actions" x="40" y="858"/>
-  <text class="quiet" x="40" y="977">当前或下一次打开的面板显示失败。再次收起并打开时，</text>
-  <text class="quiet" x="40" y="997">若设备仍断联，状态恢复为未连接。</text>
+  <text class="quiet" x="40" y="977">重连期间按钮禁用，电量区保持未连接。</text>
+  <text class="quiet" x="40" y="997">失败提示仅在当前或下一次打开时显示。</text>
 
   <text class="section" x="488" y="625">设置获得焦点时的电量面板预览</text>
   <g clip-path="url(#desktop-clip)">
@@ -274,10 +276,104 @@
     <rect x="488" y="966" width="836" height="34" fill="#182331"/>
     <path fill="#B9D9F5" d="M885 976h6v6h-6zm7 0h6v6h-6zm-7 7h6v6h-6zm7 0h6v6h-6z"/>
     <path stroke="#B9D9F5" fill="none" stroke-linecap="round" d="M1225 984l4-4 4 4"/>
-    <rect x="1243" y="974" width="18" height="18" fill="#187B56"/>
+    <rect class="battery-low" x="1243" y="974" width="18" height="18"/>
     <rect x="1243" y="974" width="18" height="2.25" fill="#50ADDD"/>
-    <text class="small middle numeric" x="1252" y="984" font-weight="700" style="fill:#FFFFFF">81</text>
+    <text class="small middle numeric" x="1252" y="984" font-weight="700" style="fill:#FFFFFF">18</text>
     <text class="small numeric end" x="1310" y="983">06:42</text>
   </g>
   <rect x="488.5" y="650.5" width="835" height="349" rx="12" fill="none" stroke="#515F73"/>
+  <path class="rule" d="M40 1032.5h1284"/>
+  <text class="section" x="40" y="1064">电量条与任务栏托盘图标</text>
+  <rect class="surface" x="40.5" y="1090.5" width="1283" height="223" rx="10"/>
+  <g>
+    <text class="quiet" x="56" y="1115">电量档位</text>
+    <text class="quiet" x="304" y="1115">面板电量条</text>
+    <text class="quiet middle" x="754" y="1115">汇总</text>
+    <text class="quiet middle" x="974" y="1115">多子单元设备</text>
+    <text class="quiet middle" x="1194" y="1115">单电量设备</text>
+    <path class="rule" d="M56 1133.5h1252"/>
+    <g transform="translate(0 1156)">
+      <text x="56" y="0">低电量 · 0–20%</text>
+      <text class="numeric end" x="340" y="0">18%</text>
+      <rect class="track" x="362" y="-2" width="216" height="4" rx="2"/>
+      <rect class="battery-low" x="362" y="-2" width="38.9" height="4" rx="2"/>
+      <g transform="translate(740 -14)">
+        <rect class="battery-low" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#50ADDD"/>
+        <text class="icon-value" x="14" y="16">18</text>
+      </g>
+      <g transform="translate(960 -14)">
+        <rect class="battery-low" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#4191F6"/>
+        <text class="icon-value" x="14" y="16">18</text>
+      </g>
+      <g transform="translate(1180 -14)">
+        <rect class="battery-low" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#A875EE"/>
+        <text class="icon-value" x="14" y="16">18</text>
+      </g>
+    </g>
+    <g transform="translate(0 1200)">
+      <text x="56" y="0">中电量 · 21–40%</text>
+      <text class="numeric end" x="340" y="0">35%</text>
+      <rect class="track" x="362" y="-2" width="216" height="4" rx="2"/>
+      <rect class="battery-mid" x="362" y="-2" width="75.6" height="4" rx="2"/>
+      <g transform="translate(740 -14)">
+        <rect class="battery-mid" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#50ADDD"/>
+        <text class="icon-value" x="14" y="16">35</text>
+      </g>
+      <g transform="translate(960 -14)">
+        <rect class="battery-mid" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#4191F6"/>
+        <text class="icon-value" x="14" y="16">35</text>
+      </g>
+      <g transform="translate(1180 -14)">
+        <rect class="battery-mid" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#A875EE"/>
+        <text class="icon-value" x="14" y="16">35</text>
+      </g>
+    </g>
+    <g transform="translate(0 1244)">
+      <text x="56" y="0">高电量 · 41–100%</text>
+      <text class="numeric end" x="340" y="0">81%</text>
+      <rect class="track" x="362" y="-2" width="216" height="4" rx="2"/>
+      <rect class="battery" x="362" y="-2" width="175.0" height="4" rx="2"/>
+      <g transform="translate(740 -14)">
+        <rect class="battery" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#50ADDD"/>
+        <text class="icon-value" x="14" y="16">81</text>
+      </g>
+      <g transform="translate(960 -14)">
+        <rect class="battery" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#4191F6"/>
+        <text class="icon-value" x="14" y="16">81</text>
+      </g>
+      <g transform="translate(1180 -14)">
+        <rect class="battery" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#A875EE"/>
+        <text class="icon-value" x="14" y="16">81</text>
+      </g>
+    </g>
+    <g transform="translate(0 1288)">
+      <text x="56" y="0">未连接</text>
+      <text class="quiet end" x="340" y="0">未连接</text>
+      <rect class="track" x="362" y="-2" width="216" height="4" rx="2"/>
+      <g transform="translate(740 -14)">
+        <rect class="offline" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#50ADDD"/>
+        <text class="icon-value" x="14" y="16">—</text>
+      </g>
+      <g transform="translate(960 -14)">
+        <rect class="offline" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#4191F6"/>
+        <text class="icon-value" x="14" y="16">—</text>
+      </g>
+      <g transform="translate(1180 -14)">
+        <rect class="offline" width="28" height="28"/>
+        <rect width="28" height="3.5" fill="#A875EE"/>
+        <text class="icon-value" x="14" y="16">—</text>
+      </g>
+    </g>
+  </g>
 </svg>

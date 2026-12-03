@@ -23,17 +23,17 @@
 | --- | --- | --- |
 | 启动、退出 | 启动时读取 `Settings` 并调用 `Normalize()`，将该对象和 `Action<Settings>`、`Action<Snapshot>` 保存回调传给 `new BatteryMonitor(...)`。订阅事件后调用 `Start()`，退出时调用 `Dispose()`。 | `Start()` 安排两台设备的首次读取并启动刷新。退出时取消重连和限次读取，正在返回的普通读取结果会被忽略。 |
 | 刷新与检查连接 | 面板、菜单及轮询定时器调用 `Refresh()`。前端另用每 2 秒的定时器调用 `CheckConnections()`，后端在确认连接变化时触发刷新。 | `RefreshStarted` 表示进入读取，`IsRefreshing` 为真。`RefreshCompleted(bool refreshPending)` 表示本轮结束，取消或丢弃结果时仍可能触发，并继续使用原快照。参数为真时由后端立即续读，前端延后恢复常规轮询。参数为假时由前端按设置恢复轮询。 |
-| 更新可见状态 | 从 `BatteryMonitor.Settings`、`Snapshot`、`IsRefreshing` 读取已提交状态。用 `DisplayModel.VisibleGroups(snapshot, settings)` 为卡片分组，并用 `DeviceGroup.TrayPercent` 或 `DisplayModel.OverallPercent(snapshot)` 得到托盘读数。 | `Snapshot` 在第一次有结果前可为空。设备和分项的连接状态及空电量由模型提供。前端根据该结果绘制窗口、进度条和托盘。 |
+| 更新可见状态 | 从 `BatteryMonitor.Settings`、`Snapshot`、`IsRefreshing` 读取已提交状态。`DisplayModel` 为面板与托盘提供设备分组、有效性和汇总规则。 | 首次结果产生前 `Snapshot` 可为空。目标界面以 `HasLiveBattery` 和 `BatteryText` 取得每个分项的有效百分比或「未连接」。`IsRefreshing` 控制刷新入口。动画的起点、进度与面板可见性由前端处理。 |
 | 应用设置 | 前端从当前配置复制，填入变更后的偏好并调用 `ApplySettings(next)`。 | 返回 `null` 表示提交成功或偏好无变化，变更成功时替换 `Settings` 对象。保存失败返回错误文字，保留原配置。 |
 | 删除设备缓存 | 把待删除的可见 `DeviceGroup` 传给 `RemoveDevice(group, out error)`。 | 返回 `true` 后可重绘。返回 `false` 且有错误文字时由前端提示，`false` 加空错误表示本次未删除。 |
-| 手动重连 | 把选中的 `DeviceGroup` 传给 `ReconnectDevice(group)`。根据 `ReconnectStatusChanged` 或刷新事件，以地址调用 `GetReconnectDisplayStatus(address, preparingToShow)`。 | 状态读取返回 `Idle`、`Connecting`、`Failed` 或 `Connected`。重连结果可随刷新事件发布，两个事件入口都应读取当前状态。 |
-| 面板生命周期 | `PanelDisplayState.Visible` 时调用 `SetReconnectPanelVisible(true)`，其余状态传入 `false`。`Preparing` 阶段读显示状态时传 `preparingToShow: true`，供首帧绘制。 | 面板从非可见进入可见时才推进打开序号。准备首帧、后台预热或取消打开不会提前消耗待显示的失败提示。 |
+| 手动重连 | 把选中的 `DeviceGroup` 传给 `ReconnectDevice(group)`。在 `ReconnectStatusChanged` 或刷新事件中，以地址调用 `GetReconnectDisplayStatus(address, preparingToShow)`。 | `Idle`、`Connecting`、`Failed` 和 `Connected` 是操作反馈，供前端控制按钮与一次性失败提示。确认重连后触发读取，分项电量仍以有效快照为准。设计中只保留有调用方的双参数监控器入口。 |
+| 面板生命周期 | `PanelDisplayState.Visible` 时调用 `SetReconnectPanelVisible(true)`，其余状态传入 `false`。`Preparing` 阶段读反馈时传 `preparingToShow: true`。 | 只在实际进入可见状态时推进打开序号。隐藏预热或取消打开保留待显示的失败提示。 |
 
 WinUI 在拥有 `DispatcherQueueSynchronizationContext` 的 UI 线程创建监控器、调用方法并接收通知。监控器通过 `Task.Run` 执行设备读取、连接状态轮询和重连，等待结束后回到调用方的同步上下文提交状态、执行保存回调并通知前端。刷新进行中会忽略重复的 `Refresh()` 调用。此时检测到连接变化或拿到重连结果，可标记为本轮结束后的续读。[WinUI 应用入口](../src/BPbar.WinUI/App.xaml.cs) · [监控会话实现](../src/BPbar.Core/BatteryMonitor.cs)
 
 常驻模式由桌面宿主提供 `JsonFiles.SaveSettings` 和 `JsonFiles.SaveSnapshot`。后端负责决定保存时机与失败处理。修改偏好或删除缓存时，写入失败会保留原有状态并返回错误。普通刷新中，保存配置或快照失败各自写入日志，内存快照仍可用于更新界面。读取异常则生成带错误状态的快照。JSON 格式、配置位置及启动入口见[前端设计与实现](frontend-design.md)。
 
-诊断模式由 `DesktopEntry` 直接调用共用层。`--devices` 使用 `BluetoothCatalog.List()` 返回 `CatalogDevice[]`，元素包含名称、地址及连接状态。`--snapshot` 使用 `Reader.Read(settings)` 返回单轮 `Snapshot`，可把首次匹配到的设备地址补入传入的配置。诊断文件由宿主写入。[诊断入口](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
+诊断模式由 `DesktopEntry` 直接调用共用层。`--devices` 获取 `CatalogDevice[]`，`--snapshot` 读取独立的配置副本，调用 `Reader.Read(settings)` 生成单轮 `Snapshot`。`Reader` 可以在副本上补全设备地址。目标设计只输出诊断快照，避免并发诊断用旧副本覆盖常驻程序新保存的设置。当前宿主仍调用 `SaveSettings`，需要在诊断路径移除此调用。[诊断入口](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
 
 ## 设备读取与刷新
 
@@ -46,9 +46,15 @@ WinUI 在拥有 `DispatcherQueueSynchronizationContext` 的 UI 线程创建监�
 
 ## 设备分组与配置状态
 
-- `DisplayModel` 区分整机电脑链路、分耳在线状态和有效电量。FreeClip 卡片显示电脑链路状态。隐藏断联设备时，分耳状态暂不确定的卡片仍可见。托盘只使用已确认在线的 0–100 有效值，FreeClip 使用左右耳中最低的有效值。充电盒读数仅供面板使用。
+- `DisplayModel` 区分整机电脑链路、分耳在线状态和有效电量。电脑链路供设备操作和缓存恢复使用。分耳状态未知时保留卡片，每个可见分项按有效性显示电量或「未连接」。充电盒采用设备最近上报的有效读数，只供面板展示。托盘只取已确认在线的有效值，FreeClip 取左右耳最低值。保留这些内部区别可避免旧电量被计入汇总。
 - `Settings` 将 `Theme`、`PollSeconds`、`HideDisconnected`、`SeparateIcons` 作为用户偏好。默认跟随系统，每 60 秒刷新，保留断联设备并分设备显示托盘。界面初次加载时将刷新间隔约束在 15–3600 秒，主题值约束为 `System`、`Light` 或 `Dark`。
 - `EarbudAddress`、`KeyboardAddress` 和 `RemovedDeviceAddresses` 是监控会话维护的设备状态。提交用户偏好时，以会话中的最新设备状态为准。删除缓存前复查目标仍可见且断联，并查验 Windows 链路。成功后只记录规范化地址，不改变 Windows 配对。重新确认连接后恢复该项，随刷新保存。
+
+### 首次发现与配置保存（目标设计）
+
+- 当前 `BluetoothLinkState.Observe` 对新地址的第一次采样只建立基准。若启动时地址为空，首次刷新识别地址后到下次检查之间发生连接变化，就可能漏掉补刷。首次提交新地址时应以本轮已确认的**电脑链路**建立基准；如果本轮链路未知，则在首次取得确定样本时安排一次补刷。沿用现有按地址的观察、合并续读及取消逻辑，避免用分耳缺失或缺少百分比推断整机断开。[刷新与连接检查](../src/BPbar.Core/BatteryMonitor.cs)
+- 当前普通刷新每轮调用 `saveSettings`。目标是初次建档、用户偏好变化、设备地址变化、删除或恢复缓存列表时保存设置。普通电量更新只保存快照。宿主提供初次建档所需的文件状态，监控器在保存成功后才标记此次设置已写入；刷新中的写入失败留到后续刷新重试。显式修改或删除失败仍按原契约返回错误。
+- 回归场景包括首次发现时离线、首次轮询前已上线；诊断采样同时修改偏好；连续同值刷新；首次建档失败后重试；设备地址或缓存恢复后重启。分别检查有没有及时补刷，以及磁盘上的配置是否保留最后一次成功修改。
 
 ## 手动重连与反馈
 
