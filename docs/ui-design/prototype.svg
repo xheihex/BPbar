@@ -1,1 +1,283 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='1450' height='730' viewBox='0 0 1450 730'><defs><filter id='shadow' x='-20%' y='-20%' width='140%' height='150%'><feDropShadow dx='0' dy='4' stdDeviation='7' flood-opacity='.28'/></filter></defs><g font-family='Microsoft YaHei UI,Microsoft YaHei,sans-serif'><rect x='0' y='0' width='1450' height='730' rx='0' fill='#0F1217'/><text x='32' y='37' fill='#EFF2F8' font-size='26' font-weight='600' text-anchor='start' dominant-baseline='central'>蓝牙电量 / UI 2</text><text x='32' y='69' fill='#969EAD' font-size='12' font-weight='400' text-anchor='start' dominant-baseline='central'>原型图 · 用于设计验收，示例电量不代表当前设备读数</text><text x='32' y='89' fill='#969EAD' font-size='12' font-weight='600' text-anchor='start' dominant-baseline='central'>01 / 电量弹窗</text><rect x='32' y='110' width='416' height='422' rx='12' fill='#000' filter='url(#shadow)'/><rect x='32' y='110' width='416' height='422' rx='12' fill='#171A20' stroke='#3A404C'/><text x='52' y='146' fill='#EFF2F8' font-size='22' font-weight='600' text-anchor='start' dominant-baseline='central'>蓝牙电量</text><rect x='364' y='128' width='64' height='36' rx='6' fill='#303A49'/><text x='376' y='146' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>设置</text><rect x='52' y='182' width='376' height='158' rx='10' fill='#22262E' stroke='#3A404C'/><text x='68' y='208' fill='#EFF2F8' font-size='15' font-weight='600' text-anchor='start' dominant-baseline='central'>HUAWEI FreeClip</text><text x='412' y='208' fill='#969EAD' font-size='11' font-weight='400' text-anchor='end' dominant-baseline='central'>单耳连接</text><text x='68' y='244' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>左耳</text><text x='68' y='275' fill='#969EAD' font-size='16' font-weight='600' text-anchor='start' dominant-baseline='central'>未连接</text><rect x='68' y='302' width='100' height='4' rx='2' fill='#3A404C'/><text x='184' y='244' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>右耳</text><text x='184' y='275' fill='#EFF2F8' font-size='28' font-weight='600' text-anchor='start' dominant-baseline='central'>81%</text><rect x='184' y='302' width='100' height='4' rx='2' fill='#3A404C'/><rect x='184' y='302' width='81' height='4' rx='2' fill='#42B78A'/><text x='300' y='244' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>充电盒</text><text x='300' y='275' fill='#EFF2F8' font-size='28' font-weight='600' text-anchor='start' dominant-baseline='central'>100%</text><rect x='300' y='302' width='100' height='4' rx='2' fill='#3A404C'/><rect x='300' y='302' width='100' height='4' rx='2' fill='#42B78A'/><text x='68' y='323.5' fill='#969EAD' font-size='10' font-weight='400' text-anchor='start' dominant-baseline='central'>充电盒最近上报</text><rect x='52' y='352' width='376' height='100' rx='10' fill='#22262E' stroke='#3A404C'/><text x='68' y='378' fill='#EFF2F8' font-size='15' font-weight='600' text-anchor='start' dominant-baseline='central'>Logitech K380</text><text x='412' y='378' fill='#969EAD' font-size='11' font-weight='400' text-anchor='end' dominant-baseline='central'>已连接</text><text x='68' y='419' fill='#EFF2F8' font-size='28' font-weight='600' text-anchor='start' dominant-baseline='central'>90%</text><rect x='178' y='417' width='230' height='4' rx='2' fill='#3A404C'/><rect x='178' y='417' width='207' height='4' rx='2' fill='#42B78A'/><text x='52' y='494' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>06:42 更新</text><rect x='332' y='476' width='96' height='36' rx='6' fill='#303A49'/><text x='344' y='494' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>立即刷新</text><text x='480' y='89' fill='#969EAD' font-size='12' font-weight='600' text-anchor='start' dominant-baseline='central'>02 / 普通设置窗口</text><rect x='480' y='110' width='520' height='422' rx='12' fill='#000' filter='url(#shadow)'/><rect x='480' y='110' width='520' height='422' rx='10' fill='#171A20' stroke='#3A404C'/><rect x='481' y='111' width='518' height='31' rx='9' fill='#171A20'/><text x='492' y='126' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>蓝牙电量 · 设置</text><text x='962' y='126' fill='#969EAD' font-size='20' font-weight='400' text-anchor='start' dominant-baseline='central'>×</text><text x='500' y='175' fill='#EFF2F8' font-size='22' font-weight='600' text-anchor='start' dominant-baseline='central'>偏好设置</text><rect x='500' y='206' width='480' height='260' rx='10' fill='#22262E' stroke='#3A404C'/><text x='516' y='232' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>登录后启动</text><rect x='922' y='221' width='42' height='22' rx='11' fill='#3A404C'/><rect x='925' y='224' width='16' height='16' rx='8' fill='#969EAD'/><text x='516' y='284' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>外观主题</text><path d='M516,258 L964,258' stroke='#3A404C' fill='none'/><rect x='670' y='266' width='294' height='36' rx='6' fill='#1B2028' stroke='#3A404C'/><text x='682' y='284' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>跟随系统</text><path d='M943,282 L947,286' stroke='#969EAD' fill='none'/><path d='M947,286 L951,282' stroke='#969EAD' fill='none'/><text x='516' y='336' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>断联设备</text><path d='M516,310 L964,310' stroke='#3A404C' fill='none'/><rect x='670' y='318' width='294' height='36' rx='6' fill='#1B2028' stroke='#3A404C'/><text x='682' y='336' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>保留并变灰</text><path d='M943,334 L947,338' stroke='#969EAD' fill='none'/><path d='M947,338 L951,334' stroke='#969EAD' fill='none'/><text x='516' y='388' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>托盘图标</text><path d='M516,362 L964,362' stroke='#3A404C' fill='none'/><rect x='670' y='370' width='294' height='36' rx='6' fill='#1B2028' stroke='#3A404C'/><text x='682' y='388' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>一个图标显示最低电量</text><path d='M943,386 L947,390' stroke='#969EAD' fill='none'/><path d='M947,390 L951,386' stroke='#969EAD' fill='none'/><text x='516' y='440' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>刷新间隔（秒）</text><path d='M516,414 L964,414' stroke='#3A404C' fill='none'/><rect x='670' y='422' width='294' height='36' rx='6' fill='#1B2028' stroke='#3A404C'/><text x='682' y='440' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>60</text><path d='M943,438 L947,442' stroke='#969EAD' fill='none'/><path d='M947,442 L951,438' stroke='#969EAD' fill='none'/><text x='933' y='440' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>秒</text><rect x='776' y='482' width='88' height='36' rx='6' fill='#303A49'/><text x='788' y='500' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>取消</text><rect x='876' y='482' width='104' height='36' rx='6' fill='#4191F6'/><text x='888' y='500' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>保存设置</text><text x='1030' y='89' fill='#969EAD' font-size='12' font-weight='600' text-anchor='start' dominant-baseline='central'>03 / 托盘右键菜单</text><rect x='1030' y='110' width='340' height='252' rx='10' fill='#000' filter='url(#shadow)'/><rect x='1030' y='110' width='340' height='252' rx='10' fill='#22262E' stroke='#3A404C'/><text x='1066' y='134' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>显示电量面板</text><text x='1066' y='170' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>立即刷新</text><rect x='1036' y='188' width='328' height='36' rx='6' fill='#303A49'/><text x='1066' y='206' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>设置</text><path d='M1042,230 L1358,230' stroke='#3A404C' fill='none'/><text x='1066' y='254' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>退出占用连接的 BattMon 并重试</text><text x='1066' y='290' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>打开程序文件夹</text><path d='M1042,314 L1358,314' stroke='#3A404C' fill='none'/><text x='1066' y='338' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>退出</text><text x='1030' y='434' fill='#969EAD' font-size='12' font-weight='600' text-anchor='start' dominant-baseline='central'>下拉选项 / 整行悬停、勾选独立列</text><rect x='1030' y='454' width='340' height='122' rx='10' fill='#000' filter='url(#shadow)'/><rect x='1030' y='454' width='340' height='122' rx='10' fill='#22262E' stroke='#3A404C'/><rect x='1036' y='460' width='328' height='36' rx='6' fill='#303A49'/><text x='1044' y='478' fill='#4191F6' font-size='14' font-weight='400' text-anchor='start' dominant-baseline='central'>✓</text><text x='1070' y='478' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>跟随系统</text><text x='1070' y='514' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>浅色（白色）</text><text x='1070' y='550' fill='#EFF2F8' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>深色（黑色）</text><text x='1030' y='604' fill='#969EAD' font-size='11' font-weight='400' text-anchor='start' dominant-baseline='central'>每行的点击与悬停范围都延伸到右侧边距。</text><text x='32' y='618' fill='#EFF2F8' font-size='14' font-weight='600' text-anchor='start' dominant-baseline='central'>共享规范</text><text x='32' y='651' fill='#969EAD' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>4 DIP 网格  ·  13 DIP 正文  ·  36 DIP 控件  ·  52 DIP 设置行  ·  统一 6 / 10 DIP 圆角</text><text x='32' y='687' fill='#969EAD' font-size='13' font-weight='400' text-anchor='start' dominant-baseline='central'>浅色 / 深色共用布局；键盘焦点独立于悬停；错误内容自然展开，默认不占位。</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1364" height="1040" viewBox="0 0 1364 1040" role="img" aria-labelledby="title description">
+  <title id="title">BPbar WinUI 3 界面原型</title>
+  <desc id="description">电量面板、设置窗口及其底部居中的项目仓库链接、托盘菜单、设置下拉、断联设备的重连反馈，以及设置获得焦点时的浅色桌面预览。电量和时间为示例。</desc>
+  <!--
+    GitHub mark: https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
+    MIT License
+    Copyright (c) 2026 GitHub Inc.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+  -->
+  <style>
+    svg {
+      font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+      font-size: 13px;
+      --window: #171A20;
+      --card: #22262E;
+      --field: #1B2028;
+      --choice: #2D343F;
+      --popup: #272D36;
+      --selected: #323B48;
+      --indicator: #6DCDDE;
+      --outline: #3A404C;
+      --panel-outline: #515F73;
+      --text: #EFF2F8;
+      --secondary: #969EAD;
+      --button: #2E3542;
+      --hover: #303A49;
+      --track: #3C424F;
+      --battery: #48B893;
+      --error: #EF7782;
+      --caption: #202020;
+    }
+    .light {
+      --window: #F4F7FB;
+      --card: #FFFFFF;
+      --field: #F1F5FA;
+      --choice: #F1F5FA;
+      --popup: #F8FAFD;
+      --selected: #E9F0F8;
+      --indicator: #08758B;
+      --outline: #DBE2EC;
+      --panel-outline: #A2B1C4;
+      --text: #1E283A;
+      --secondary: #526077;
+      --button: #E9EFF8;
+      --hover: #DFE8F4;
+      --track: #E5EBF2;
+      --battery: #187B56;
+      --error: #9F2636;
+      --caption: #FAFAFA;
+    }
+    text { fill: var(--text); dominant-baseline: central; }
+    .section { font-size: 16px; font-weight: 600; }
+    .quiet { fill: var(--secondary); }
+    .small { font-size: 11px; }
+    .end { text-anchor: end; }
+    .middle { text-anchor: middle; }
+    .device { font-size: 14px; font-weight: 600; }
+    .reading { font-family: 'Segoe UI', sans-serif; font-size: 28px; font-weight: 700; }
+    .numeric { font-family: 'Segoe UI', sans-serif; }
+    .window { fill: var(--window); }
+    .surface { fill: var(--card); stroke: var(--outline); }
+    .panel { stroke: var(--panel-outline); }
+    .caption { fill: var(--caption); }
+    .button { fill: var(--button); stroke: var(--outline); }
+    .choice { fill: var(--choice); stroke: var(--outline); }
+    .field { fill: var(--field); stroke: var(--outline); }
+    .popup { fill: var(--popup); stroke: var(--outline); }
+    .selected { fill: var(--selected); }
+    .indicator { fill: var(--indicator); }
+    .hover { fill: var(--hover); }
+    .track { fill: var(--track); }
+    .battery { fill: var(--battery); }
+    .error { fill: var(--error); }
+    .rule { fill: none; stroke: var(--outline); }
+    .glyph { fill: none; stroke: var(--secondary); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+    .caption-glyph { stroke: var(--text); }
+    .keyboard-focus { fill: none; stroke: var(--secondary); stroke-dasharray: 2 2; }
+    .repo-link { fill: var(--text); }
+    .repo-link text { font-family: 'Segoe UI', sans-serif; text-decoration: underline; }
+  </style>
+
+  <defs>
+    <filter id="flyout-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity=".33"/>
+    </filter>
+    <clipPath id="caption-clip">
+      <rect x=".5" y=".5" width="519" height="344" rx="8"/>
+    </clipPath>
+    <clipPath id="desktop-clip">
+      <rect x="488" y="650" width="836" height="350" rx="12"/>
+    </clipPath>
+
+    <g id="battery-panel">
+      <rect class="window panel" x=".5" y=".5" width="415" height="341" rx="10"/>
+
+      <rect class="surface" x="20.5" y="20.5" width="375" height="120" rx="10"/>
+      <text class="device" x="36" y="46">HUAWEI FreeClip</text>
+      <text class="small quiet end" x="380" y="46">已连接</text>
+      <text class="small quiet" x="36" y="75">左耳</text>
+      <text class="small quiet" x="156" y="75">右耳</text>
+      <text class="small quiet" x="276" y="75">充电盒</text>
+      <text class="quiet" x="36" y="103">未连接</text>
+      <text class="reading" x="156" y="103">81%</text>
+      <text class="reading" x="276" y="103">100%</text>
+      <rect class="track" x="36" y="121" width="104" height="4" rx="2"/>
+      <rect class="track" x="156" y="121" width="104" height="4" rx="2"/>
+      <rect class="battery" x="156" y="121" width="84" height="4" rx="2"/>
+      <rect class="battery" x="276" y="121" width="104" height="4" rx="2"/>
+
+      <rect class="surface" x="20.5" y="152.5" width="375" height="97" rx="10"/>
+      <text class="device" x="36" y="178">Logitech K380</text>
+      <text class="small quiet end" x="380" y="178">已连接</text>
+      <text class="reading" x="36" y="216">90%</text>
+      <rect class="track" x="146" y="214" width="234" height="4" rx="2"/>
+      <rect class="battery" x="146" y="214" width="211" height="4" rx="2"/>
+
+      <rect class="button" x="20.5" y="286.5" width="63" height="35" rx="6"/>
+      <text class="middle" x="52" y="304">设置</text>
+      <text class="small quiet middle" x="348" y="273">06:42:15 更新</text>
+      <rect class="button" x="300.5" y="286.5" width="95" height="35" rx="6"/>
+      <text class="middle" x="348" y="304">立即刷新</text>
+    </g>
+
+    <g id="settings-window">
+      <rect class="window" width="520" height="345" rx="8"/>
+      <g clip-path="url(#caption-clip)">
+        <rect class="caption" width="520" height="32"/>
+      </g>
+      <rect class="rule" x=".5" y=".5" width="519" height="344" rx="8"/>
+      <text class="small" x="13" y="16">BPbar · 设置</text>
+      <path class="glyph caption-glyph" d="M400.5 16.5h10 M492.5 11.5l10 10m0-10-10 10"/>
+      <rect class="glyph" x="446.5" y="11.5" width="9" height="9" opacity=".55"/>
+
+      <rect class="surface" x="20.5" y="52.5" width="479" height="260" rx="10"/>
+      <path class="rule" d="M36 104.5h448 M36 156.5h448 M36 208.5h448 M36 260.5h448"/>
+
+      <text x="36" y="78">登录后启动</text>
+      <rect class="field" x="444.5" y="68.5" width="39" height="19" rx="9.5"/>
+      <circle cx="454" cy="78" r="5.5" fill="var(--secondary)"/>
+
+      <text x="36" y="130">外观主题</text>
+      <rect class="choice" x="292.5" y="112.5" width="191" height="35" rx="6"/>
+      <path class="glyph" d="M464 128l4 4 4-4"/>
+
+      <text x="36" y="182">断联设备</text>
+      <rect class="choice" x="292.5" y="164.5" width="191" height="35" rx="6"/>
+      <text x="308" y="182">保留并变灰</text>
+      <path class="glyph" d="M464 180l4 4 4-4"/>
+
+      <text x="36" y="234">托盘图标</text>
+      <rect class="choice" x="292.5" y="216.5" width="191" height="35" rx="6"/>
+      <text x="308" y="234">一个图标显示最低电量</text>
+      <path class="glyph" d="M464 232l4 4 4-4"/>
+
+      <text x="36" y="286">刷新间隔（秒）</text>
+      <rect class="field" x="180.5" y="268.5" width="231" height="35" rx="6"/>
+      <text class="numeric" x="190" y="286">60</text>
+      <rect class="button" x="416.5" y="268.5" width="31" height="35" rx="6"/>
+      <rect class="button" x="452.5" y="268.5" width="31" height="35" rx="6"/>
+      <text class="middle" x="432" y="286">−</text>
+      <text class="middle" x="468" y="286">+</text>
+      <a class="repo-link" href="https://github.com/xheihex/BPbar">
+        <path aria-hidden="true" transform="translate(208 320.5)"
+              d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/>
+        <text x="230" y="328.5">xheihex/BPbar</text>
+      </a>
+    </g>
+
+    <g id="reconnect-card">
+      <rect class="surface" x=".5" y=".5" width="375" height="95" rx="10"/>
+      <text class="device" x="16" y="30">Logitech K380</text>
+      <text class="quiet" x="16" y="68">未连接</text>
+      <rect class="track" x="126" y="66" width="234" height="4" rx="2"/>
+    </g>
+    <g id="reconnect-actions">
+      <rect class="button" x="256.5" y="16.5" width="60" height="27" rx="6"/>
+      <text class="small middle" x="286" y="30">重新连接</text>
+      <rect class="button" x="321.5" y="16.5" width="38" height="27" rx="6"/>
+      <text class="small middle" x="341" y="30">删除</text>
+    </g>
+  </defs>
+
+  <rect width="1364" height="1040" fill="#0F1217"/>
+  <text x="40" y="48" font-size="29" font-weight="600">BPbar 界面原型</text>
+  <text class="quiet" x="40" y="83">WinUI 3 · 电量与更新时间为示例</text>
+  <path class="rule" d="M40 108.5h1284"/>
+
+  <text class="section" x="40" y="132">电量面板</text>
+  <use href="#battery-panel" x="40" y="152"/>
+  <text class="quiet" x="40" y="517">单耳在线时设备显示已连接，离线耳单独显示未连接。</text>
+
+  <text class="section" x="488" y="132">设置窗口</text>
+  <use href="#settings-window" x="488" y="152"/>
+  <text x="796" y="282">跟随系统</text>
+  <path class="glyph" d="M881 435l6 6m0-6-6 6"/>
+  <text class="quiet" x="488" y="522">五项设置改变后自动应用。数字、清除和步进按钮同线居中。</text>
+
+  <text class="section" x="1040" y="132">托盘右键菜单</text>
+  <g transform="translate(1040 152)">
+    <rect class="surface" x=".5" y=".5" width="283" height="209" rx="10" filter="url(#flyout-shadow)"/>
+    <rect class="hover" x="5" y="77" width="274" height="36" rx="6"/>
+    <path class="rule" d="M12 118.5h260 M12 164.5h260"/>
+    <text x="18" y="23">显示电量面板</text>
+    <text x="18" y="59">立即刷新</text>
+    <text x="18" y="95">设置</text>
+    <text x="18" y="141">打开程序文件夹</text>
+    <text x="18" y="187">退出</text>
+  </g>
+
+  <text class="section" x="1040" y="400">外观主题展开</text>
+  <g transform="translate(1040 425)">
+    <rect class="surface" x=".5" y=".5" width="283" height="124" rx="10"/>
+    <path class="rule" d="M12 52.5h260"/>
+    <text x="12" y="26">外观主题</text>
+    <text x="12" y="78">断联设备</text>
+    <rect class="choice" x="80.5" y="8.5" width="191" height="35" rx="6"/>
+    <rect class="choice" x="80.5" y="60.5" width="191" height="35" rx="6"/>
+
+    <!-- The selected row shares the collapsed control's text origin (16, 26). -->
+    <rect class="popup" x="80.5" y="3.5" width="191" height="117" rx="10" filter="url(#flyout-shadow)"/>
+    <rect class="selected" x="85" y="8" width="182" height="36" rx="6"/>
+    <rect class="indicator" x="86" y="18" width="3" height="16" rx="1.5"/>
+    <text x="96" y="26">跟随系统</text>
+    <rect class="keyboard-focus" x="85.5" y="44.5" width="181" height="35" rx="6"/>
+    <text x="96" y="62">浅色（白色）</text>
+    <text x="96" y="98">深色（黑色）</text>
+  </g>
+  <text class="quiet small" x="1040" y="571">原位覆盖。短竖条标记当前值，虚线标记键盘焦点。</text>
+
+  <path class="rule" d="M40 597.5h1284"/>
+  <text class="section" x="40" y="625">保留的断联设备</text>
+  <use href="#reconnect-card" x="40" y="650"/>
+  <text class="small quiet end" x="288" y="680">未连接</text>
+  <use href="#reconnect-actions" x="40" y="650"/>
+
+  <use href="#reconnect-card" x="40" y="754"/>
+  <text class="small quiet end" x="288" y="784">连接中…</text>
+  <use href="#reconnect-actions" x="40" y="754" opacity=".48"/>
+
+  <use href="#reconnect-card" x="40" y="858"/>
+  <text class="small error end" x="288" y="888">连接失败</text>
+  <use href="#reconnect-actions" x="40" y="858"/>
+  <text class="quiet" x="40" y="977">当前或下一次打开的面板显示失败。再次收起并打开时，</text>
+  <text class="quiet" x="40" y="997">若设备仍断联，状态恢复为未连接。</text>
+
+  <text class="section" x="488" y="625">设置获得焦点时的电量面板预览</text>
+  <g clip-path="url(#desktop-clip)">
+    <rect x="488" y="650" width="836" height="350" fill="#233349"/>
+    <text x="510" y="672" fill="#EFF2F8" class="small">设置窗口保留键盘焦点，电量面板显示在同屏托盘侧。</text>
+    <g class="light" transform="translate(516 686) scale(.78)">
+      <use href="#settings-window"/>
+      <text x="308" y="130">浅色（白色）</text>
+    </g>
+    <g class="light" transform="translate(990 690) scale(.78)">
+      <use href="#battery-panel"/>
+    </g>
+    <rect x="488" y="966" width="836" height="34" fill="#182331"/>
+    <path fill="#B9D9F5" d="M885 976h6v6h-6zm7 0h6v6h-6zm-7 7h6v6h-6zm7 0h6v6h-6z"/>
+    <path stroke="#B9D9F5" fill="none" stroke-linecap="round" d="M1225 984l4-4 4 4"/>
+    <rect x="1243" y="974" width="18" height="18" fill="#187B56"/>
+    <rect x="1243" y="974" width="18" height="2.25" fill="#50ADDD"/>
+    <text class="small middle numeric" x="1252" y="984" font-weight="700" style="fill:#FFFFFF">81</text>
+    <text class="small numeric end" x="1310" y="983">06:42</text>
+  </g>
+  <rect x="488.5" y="650.5" width="835" height="349" rx="12" fill="none" stroke="#515F73"/>
+</svg>

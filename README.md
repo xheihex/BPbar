@@ -1,6 +1,6 @@
 # BPbar
 
-Windows 后台电量程序，直接读取 HUAWEI FreeClip 和 Logitech K380，不依赖 BattMon。
+Windows 后台电量程序，直接读取 HUAWEI FreeClip 和 Logitech K380 的电量。
 
 ## 使用
 
@@ -68,5 +68,7 @@ BPbar 使用 WinUI 3、[global.json](global.json) 指定的 .NET SDK 10.0.404 �
 
 - [AI 开发规范](AGENTS.md) 说明目录结构、新功能与问题修复流程，以及开发时的文档更新要求。
 - [软件需求](docs/requirements.md) 记录功能、交互和验收条件。
-- [设计与实现](docs/design-and-implementation.md) 说明模块、连接状态、界面及验证。
-- [界面设计规范](docs/ui-design/README.md) · [WinUI 3 验收](docs/ui-design/WINUI-ACCEPTANCE.md) · [WPF 界面历史验收](docs/ui-design/ACCEPTANCE.md) · [早期电量验证](docs/battery-ui-validation.md)
+- [前端设计与实现](docs/frontend-design.md) 说明桌面宿主、界面、持久化，以及如何调用后端和消费通知。
+- [后端设计与实现](docs/backend-design.md) 说明蓝牙查询、刷新和连接状态，以及向前端提供的接口。
+- [界面设计规范与原型](docs/ui-design/README.md) 展示面板、设置、菜单和托盘的布局与交互状态。
+- [迭代历史与验收](docs/history/README.md) 汇总主分支提交、历史设计决策及各阶段验证记录。
