@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace BPbar.WinUI;
 
-public sealed class CenteredTextBox : TextBox
+public sealed partial class CenteredTextBox : TextBox
 {
     protected override void OnApplyTemplate()
     {

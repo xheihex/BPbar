@@ -17,10 +17,11 @@ internal static class NativeWindow
 
     public static void ConfigureTransient(Window window, Action hide)
     {
-        var presenter = (OverlappedPresenter)window.AppWindow.Presenter;
+        var presenter = OverlappedPresenter.Create();
         presenter.IsResizable = presenter.IsMaximizable = presenter.IsMinimizable = false;
         presenter.SetBorderAndTitleBar(false, false);
         presenter.IsAlwaysOnTop = true;
+        window.AppWindow.SetPresenter(presenter);
         window.AppWindow.IsShownInSwitchers = false;
         window.AppWindow.Closing += (_, args) =>
         {

@@ -64,6 +64,22 @@ BPbar 使用 WinUI 3、[global.json](global.json) 指定的 .NET SDK 10.0.404 �
 
 设置保存在 EXE 同目录的 `settings.json`。运行日志和最近一次快照位于应用目录上一级的 `intermediates/runtime/`。本机设置、生成产物、设备验证原始记录及恢复备份由 Git 忽略。
 
+### WinUI 3 Native AOT 实验包（Windows x64）
+
+完整解压 `app/BPbar-WinUI-NativeAOT-win-x64.zip` 到可写目录，运行其中的 `BPbar-WinUI.exe`。同目录的 DLL、PRI 和语言资源供 WinUI 加载。需要沿用设置时，把原有 `settings.json` 放在新 EXE 旁边。切换版本前先从托盘退出当前实例。
+
+构建机需要 `global.json` 锁定的 .NET SDK、MSVC x64 链接工具和 Windows SDK。在仓库根目录运行以下命令。每次使用空的发布目录，以免将上次运行生成的设置或设备记录收入 ZIP。
+
+```powershell
+$publishDir = Join-Path 'intermediates/winui-native-aot' ([guid]::NewGuid().ToString('N'))
+dotnet publish src/BPbar.WinUI/BPbar.WinUI.csproj -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -p:RestoreLockedMode=true -o $publishDir
+if ($LASTEXITCODE -ne 0) { throw 'Native AOT publish failed.' }
+New-Item -ItemType Directory -Force app | Out-Null
+Compress-Archive -Path "$publishDir/*" -DestinationPath app/BPbar-WinUI-NativeAOT-win-x64.zip -Force
+```
+
+这个配置保留现有的 WinForms 托盘图标，针对 AOT 发布放行 SDK 的 `NETSDK1175` 裁剪检查。耳机手动重连仍依赖内置 COM 互操作，在此包中受限。[本分支实测范围](docs/design-and-implementation.md#winui-3-native-aot-实验)
+
 ## 项目文档
 
 - [AI 开发规范](AGENTS.md) 说明目录结构、新功能与问题修复流程，以及开发时的文档更新要求。

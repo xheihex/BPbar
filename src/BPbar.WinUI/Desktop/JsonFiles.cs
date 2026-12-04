@@ -4,16 +4,23 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace BPbar
 {
+    [JsonSourceGenerationOptions(IncludeFields = true, GenerationMode = JsonSourceGenerationMode.Metadata)]
+    [JsonSerializable(typeof(Settings))]
+    [JsonSerializable(typeof(Snapshot))]
+    [JsonSerializable(typeof(CatalogDevice[]))]
+    internal partial class BatteryJsonContext : JsonSerializerContext { }
+
     internal static class JsonFiles
     {
-        private static readonly JsonSerializerOptions Json = new JsonSerializerOptions
+        private static readonly BatteryJsonContext Json = new(new JsonSerializerOptions
         {
             IncludeFields = true,
             Converters = { new LegacyTimestamp() }
-        };
+        });
 
         private sealed class LegacyTimestamp : JsonConverter<DateTime>
         {
@@ -34,7 +41,7 @@ namespace BPbar
             }
         }
 
-        internal static Settings ParseSettings(string json) => JsonSerializer.Deserialize<Settings>(json, Json) ?? new Settings();
+        internal static Settings ParseSettings(string json) => JsonSerializer.Deserialize(json, Json.Settings) ?? new Settings();
 
         public static Settings ReadSettings()
         {
@@ -45,18 +52,23 @@ namespace BPbar
             catch { return new Settings(); }
         }
 
-        public static void SaveSettings(Settings settings) { Save(Files.SettingsFile, settings); }
+        public static void SaveSettings(Settings settings) { Save(Files.SettingsFile, settings, Json.Settings); }
 
         public static void SaveSnapshot(Snapshot snapshot)
         {
-            Save(Path.Combine(Files.Runtime, "latest.json"), snapshot);
+            Save(Path.Combine(Files.Runtime, "latest.json"), snapshot, Json.Snapshot);
         }
 
-        public static void Save(string path, object value)
+        public static void SaveDevices(CatalogDevice[] devices)
+        {
+            Save(Path.Combine(Files.Runtime, "devices.json"), devices, Json.CatalogDeviceArray);
+        }
+
+        private static void Save<T>(string path, T value, JsonTypeInfo<T> typeInfo)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(value, Json), new UTF8Encoding(false));
+            File.WriteAllText(temp, JsonSerializer.Serialize(value, typeInfo), new UTF8Encoding(false));
             if (File.Exists(path)) File.Replace(temp, path, null); else File.Move(temp, path);
         }
     }

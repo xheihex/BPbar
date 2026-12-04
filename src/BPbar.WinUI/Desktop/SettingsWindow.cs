@@ -12,6 +12,7 @@ namespace BPbar.WinUI;
 internal sealed class SettingsWindow : Window
 {
     private const int WidthDip = 520;
+    private readonly OverlappedPresenter presenter = OverlappedPresenter.Create();
     private readonly ScrollViewer surface;
     private readonly SettingsView view;
     private string theme;
@@ -20,8 +21,8 @@ internal sealed class SettingsWindow : Window
     public SettingsWindow(Settings settings, Func<Settings, string> applySettings, bool startupEnabled, Func<bool, string> applyStartup)
     {
         Title = "BPbar · 设置";
-        var presenter = (OverlappedPresenter)AppWindow.Presenter;
         presenter.IsMaximizable = presenter.IsResizable = false;
+        AppWindow.SetPresenter(presenter);
         view = new SettingsView(settings, applySettings, startupEnabled, applyStartup);
         surface = new ScrollViewer { Content = view, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Content = surface;
@@ -52,7 +53,7 @@ internal sealed class SettingsWindow : Window
 
     public void ShowExisting()
     {
-        ((OverlappedPresenter)AppWindow.Presenter).Restore();
+        presenter.Restore();
         Activate();
     }
 

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 using System;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
@@ -19,7 +18,7 @@ namespace BPbar
             {
                 if (listDevices)
                 {
-                    JsonFiles.Save(Path.Combine(Files.Runtime, "devices.json"), BluetoothCatalog.List());
+                    JsonFiles.SaveDevices(BluetoothCatalog.List());
                     return 0;
                 }
                 if (readSnapshot)

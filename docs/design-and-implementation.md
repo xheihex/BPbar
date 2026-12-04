@@ -73,6 +73,21 @@ WinUI 应用配置虚线焦点样式，键盘导航时显示焦点提示。鼠�
 
 移除 WPF 参考实现后，WinUI x64 单文件发布构建通过。自动验证通过 166 项断言，其中协议 17 项、后端 34 项、WinUI 套件 115 项。WinUI 套件包含原有的配置兼容和托盘绘图检查，并生成深浅主题四档比例的离屏渲染。仅含新 EXE 的目录通过 `--devices` 验证，退出码为 0 并生成可解析的设备列表。本次验证未复测真实设备电量和重连。发布时使用本机缓存的锁定依赖，NuGet 漏洞数据源未能访问（`NU1900`）。
 
+### WinUI 3 Native AOT 实验
+
+分支以 `a9bffb1` 为基线。传入 `PublishAot=true` 后，项目使用单独的依赖锁和中间目录编译 x64 原生 EXE，随包发布 Windows App SDK 的原生 DLL、PRI 和语言资源。默认构建入口继续生成常规 WinUI 单文件。[构建与打包](../README.md#构建与验证)
+
+应用保留 WinUI 3 视图、XAML 模板和现有托盘。AOT 默认禁用反射式 JSON 序列化，首次运行 `--devices` 时写入失败。现为设置、快照和设备列表生成序列化元数据，沿用原有 JSON 字段及 `/Date(...)/` 时间格式。窗口从基类转换默认呈现器在原生构建中抛出 `InvalidCastException`，改由 WinUI 显式创建并设置同类型的 `OverlappedPresenter`。自定义文本框和测试应用声明为 `partial`，以供 C#/WinRT 生成互操作代码。
+
+`NotifyIcon` 来自 Windows Forms。为保留托盘实现，本实验配置放行 `NETSDK1175`，编译器仍报告 Windows Forms、互操作及 XAML 绑定的 AOT 警告。FreeClip 手动重连使用 `Type.GetTypeFromCLSID` 与 `ComImport`，依赖 Native AOT 缺少的内置 COM 支持。本次未执行真实设备重连。[微软裁剪兼容性说明](https://learn.microsoft.com/dotnet/core/deploying/trimming/incompatibilities#windows-forms) · [Native AOT 限制](https://learn.microsoft.com/dotnet/core/deploying/native-aot/#limitations-of-native-aot-deployment)
+
+2026-12-04 的本机验证结果如下。
+
+- ZIP 为 30.27 MiB，解压后 236 个文件共 80.22 MiB，其中原生 EXE 为 22.12 MiB。逐文件比对了解压内容与发布目录，EXE 的 PE 架构为 AMD64，无 CLR 头。
+- 当前桌面已有 BPbar 实例。另用仅更改单实例互斥锁和事件名称的临时构建运行生产入口 `--settings`，观察到“BPbar · 设置”窗口。进程加载了 `Microsoft.UI.Xaml.dll`，模块列表中没有 `coreclr.dll` 或 `clrjit.dll`。
+- 直接运行解压后的 `--devices` 和 `--snapshot`，两个命令均返回 0，读到两台已配对设备和四项有效电量，生成的设置与快照 JSON 可解析。
+- 协议 17 项、后端 34 项通过。常规及 Native AOT WinUI 套件均通过 116 项，包含托盘图标创建、切换和释放，以及深浅主题和四档比例的离屏渲染。AOT 首轮在深色托盘菜单打开检查处失败，使用同一测试 EXE 单独复测全部通过，间歇性失败原因未确认。
+
 ### WPF 历史验证
 
 2026-11-27 从独立目录重建 BPbar 1.3.0。17 项协议断言和 97 项显示逻辑及 WPF 断言全部通过。界面测试覆盖深浅两种主题和四档离屏渲染比例（100%、125%、150%、200%）。日志分别写入 `intermediates/verification/protocol/results.txt` 和 `intermediates/verification/display/results.txt`。

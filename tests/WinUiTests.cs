@@ -21,7 +21,7 @@ using Screen = System.Windows.Forms.Screen;
 
 namespace BPbar.WinUI;
 
-internal sealed class WinUiTests : App
+internal sealed partial class WinUiTests : App
 {
     private static readonly int[] Scales = { 100, 125, 150, 200 };
     private static TextWriter log;
@@ -37,6 +37,14 @@ internal sealed class WinUiTests : App
         try
         {
             DisplayTests.Run(Files.AppDir, Check);
+            using (var icons = new TrayIcons(() => { }, () => { }))
+            {
+                var settings = new Settings();
+                icons.Render(Sample(), settings, Palette.For("Dark"));
+                settings.SeparateIcons = false;
+                icons.Render(Sample(), settings, Palette.For("Light"));
+            }
+            Check(true, "notification area icons can be created, updated and disposed");
             WinRT.ComWrappersSupport.InitializeComWrappers();
             Application.Start(parameters =>
             {
