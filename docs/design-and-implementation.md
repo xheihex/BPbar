@@ -88,6 +88,18 @@ WinUI 应用配置虚线焦点样式，键盘导航时显示焦点提示。鼠�
 - 直接运行解压后的 `--devices` 和 `--snapshot`，两个命令均返回 0，读到两台已配对设备和四项有效电量，生成的设置与快照 JSON 可解析。
 - 协议 17 项、后端 34 项通过。常规及 Native AOT WinUI 套件均通过 116 项，包含托盘图标创建、切换和释放，以及深浅主题和四档比例的离屏渲染。AOT 首轮在深色托盘菜单打开检查处失败，使用同一测试 EXE 单独复测全部通过，间歇性失败原因未确认。
 
+#### Native AOT 单 EXE 分发
+
+在 .NET SDK 10.0.404 中，对本项目同时设置 `PublishAot=true`、`PublishSingleFile=true` 和 `IncludeAllContentForSelfExtract=true` 后，发布目录仍有 247 个文件，包含独立的 WinUI DLL 和 PRI。[单文件构建脚本](../tools/Publish-AotSingleFile.ps1)从全新的 AOT 发布目录生成 ZIP，并将其作为资源编入同样使用 Native AOT 的 [x64 启动器](../src/BPbar.Launcher/Program.cs)。
+
+启动器为每次调用创建独立的用户临时目录，解包并启动原名为 `BPbar-WinUI.exe` 的子进程，传入外层 EXE 的绝对路径和用户参数。设置、诊断输出、“打开程序文件夹”和登录启动项均按外层路径定位。启动器等待子进程结束，将其退出码返回给调用方并清理本次解包目录。强制终止启动器或遇到外部文件锁时，临时目录可能残留。[路径定位](../src/BPbar.Core/Files.cs) · [登录启动](../src/BPbar.WinUI/Desktop/Startup.cs)
+
+2026-12-04 在只含改名后单 EXE 的中文及空格路径中完成以下验证。
+
+- 交付 EXE 为 33,771,008 字节（32.21 MiB），使用 AMD64 Windows GUI 原生 PE。运行时展开的 236 个文件合计 80.23 MiB。
+- `--devices` 和 `--snapshot` 均返回 0，枚举到两台设备并取得四项有效电量。使用预置设置和无对应设备的地址再次运行时，主题和 133 秒刷新间隔保留，缺少电量的快照返回 2。运行结束后，测试目录只有外层 EXE 和 `settings.json`，各次解包目录均已清理。
+- 协议和后端 51 项通过。使用相同打包入口生成的 WinUI 测试 EXE 在浅色托盘菜单检查上出现过一次失败，同一文件单独复测通过 116/116。此次桌面有其他 BPbar 实例，交付 EXE 的生产托盘入口未独立实测。原始验证记录位于本机 `evidence/winui-native-aot/single-exe/`。
+
 ### WPF 历史验证
 
 2026-11-27 从独立目录重建 BPbar 1.3.0。17 项协议断言和 97 项显示逻辑及 WPF 断言全部通过。界面测试覆盖深浅两种主题和四档离屏渲染比例（100%、125%、150%、200%）。日志分别写入 `intermediates/verification/protocol/results.txt` 和 `intermediates/verification/display/results.txt`。

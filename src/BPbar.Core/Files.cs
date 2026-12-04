@@ -6,12 +6,22 @@ namespace BPbar
 {
     internal static class Files
     {
-        // A self-extracting publish can load assemblies from its bundle cache.
-        public static readonly string AppDir = Path.GetDirectoryName(Environment.ProcessPath);
+        public static readonly string ExecutablePath = GetExecutablePath();
+        public static readonly string AppDir = Path.GetDirectoryName(ExecutablePath);
         public static readonly string Root = Path.GetDirectoryName(AppDir.TrimEnd(Path.DirectorySeparatorChar))
             ?? Path.GetPathRoot(AppDir);
         public static readonly string Runtime = Path.Combine(Root, "intermediates", "runtime");
         public static readonly string SettingsFile = Path.Combine(AppDir, "settings.json");
+
+        private static string GetExecutablePath()
+        {
+            // The Native AOT launcher runs the WinUI executable from a temporary directory.
+            string[] args = Environment.GetCommandLineArgs();
+            if (args.Length >= 3 && args[1] == "--bpbar-launcher" && Path.IsPathFullyQualified(args[2]))
+                return args[2];
+            return Environment.ProcessPath;
+        }
+
         public static void Log(string message)
         {
             try

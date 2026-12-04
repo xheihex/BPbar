@@ -66,9 +66,17 @@ BPbar 使用 WinUI 3、[global.json](global.json) 指定的 .NET SDK 10.0.404 �
 
 ### WinUI 3 Native AOT 实验包（Windows x64）
 
-完整解压 `app/BPbar-WinUI-NativeAOT-win-x64.zip` 到可写目录，运行其中的 `BPbar-WinUI.exe`。同目录的 DLL、PRI 和语言资源供 WinUI 加载。需要沿用设置时，把原有 `settings.json` 放在新 EXE 旁边。切换版本前先从托盘退出当前实例。
+单文件版只需复制 `app/BPbar-WinUI-NativeAOT.exe` 到可写目录，双击即可运行。切换版本前先从托盘退出当前实例。要保留设备和显示偏好，把原有 `settings.json` 放在新 EXE 旁边。
 
-构建机需要 `global.json` 锁定的 .NET SDK、MSVC x64 链接工具和 Windows SDK。在仓库根目录运行以下命令。每次使用空的发布目录，以免将上次运行生成的设置或设备记录收入 ZIP。
+每次启动时，EXE 都会在当前用户的临时目录展开约 80 MiB 的 WinUI 程序和资源。启动器等待主程序退出后清理该目录。原有的 `--background`、`--settings`、`--devices` 和 `--snapshot` 参数可直接传给这个 EXE。登录启动和“打开程序文件夹”均指向外层 EXE 的位置。
+
+构建机需要 [global.json](global.json) 锁定的 .NET SDK、MSVC x64 链接工具和 Windows SDK。从仓库根目录构建单文件版，也可用 `-OutputPath` 指定 EXE 路径。
+
+```powershell
+.\tools\Build.ps1 -NativeAotSingleFile
+```
+
+使用 ZIP 版时，完整解压 `app/BPbar-WinUI-NativeAOT-win-x64.zip` 并运行其中的 `BPbar-WinUI.exe`。以下命令从空目录生成 ZIP，以免收入上次运行产生的设置或设备记录。
 
 ```powershell
 $publishDir = Join-Path 'intermediates/winui-native-aot' ([guid]::NewGuid().ToString('N'))

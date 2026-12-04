@@ -4,7 +4,7 @@ BPbar 是 Windows 通知区域中的独立蓝牙电量监控程序。当前支�
 
 桌面应用使用 WinUI 3，发布为 Windows x64 自包含单文件 `BPbar-WinUI.exe`。升级时可继续读取 EXE 同目录的旧版 `settings.json`。
 
-本分支另提供实验性的 Windows x64 Native AOT ZIP，解压全包后运行同名 EXE。界面沿用现有 WinUI 3 面板和设置，FreeClip 手动重连受 AOT 的 COM 支持限制。[验证范围](design-and-implementation.md#winui-3-native-aot-实验)
+本分支提供两种 Windows x64 Native AOT 实验包。单 EXE 复制到可写目录即可启动，按需在用户临时目录展开 WinUI 资源，主程序退出后由启动器清理。设置保存在外层 EXE 旁，诊断命令保留退出码。ZIP 版可完整解压后运行。两者沿用现有 WinUI 3 面板和设置，FreeClip 手动重连受 AOT 的 COM 支持限制。[验证范围](design-and-implementation.md#winui-3-native-aot-实验)
 
 ## 电量与连接状态
 

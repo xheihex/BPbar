@@ -2,7 +2,6 @@
 using System;
 using System.IO;
 using System.Security;
-using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace BPbar
@@ -25,7 +24,7 @@ namespace BPbar
                 catch (UnauthorizedAccessException e) { Files.Log("read startup: " + e.Message); return false; }
             }
         }
-        private static string Command { get { return "\"" + Application.ExecutablePath + "\" --background"; } }
+        private static string Command { get { return "\"" + Files.ExecutablePath + "\" --background"; } }
         public static void MigrateLegacy()
         {
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey, true))

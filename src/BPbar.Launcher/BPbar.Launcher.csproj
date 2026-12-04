@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>BPbar-WinUI-NativeAOT</AssemblyName>
+    <Product>BPbar</Product>
+    <Version>1.3.0</Version>
+    <PublishAot>true</PublishAot>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(BPbarPayloadArchive)" LogicalName="BPbar.Payload.zip" Condition="'$(BPbarPayloadArchive)' != ''" />
+  </ItemGroup>
+  <Target Name="RequirePayload" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(BPbarPayloadArchive)')" Text="Build the launcher with tools/Build.ps1 -NativeAotSingleFile." />
+  </Target>
+</Project>
