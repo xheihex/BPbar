@@ -13,7 +13,7 @@
 
 ## 如何复验
 
-正常配有 x64 C++ 桌面构建工具的机器，按[使用说明](../../README.md)运行 `tools/Build.ps1` 和 `tools/Test.ps1`。这台机器使用仓库现有 .NET SDK 10.0.404，另行在本次任务目录准备微软 x64 链接器及库。下面的路径用于在本机重跑。
+正常配有 x64 C++ 桌面构建工具的机器，按[使用说明](../../README.md)运行 `tools/Build.ps1` 和 `tools/Test.ps1`。这台机器使用仓库现有 .NET SDK 10.0.404，另行在本次任务目录准备微软 x64 链接器及库。下面是当时使用的路径；2026-12-05 最终版合并后清理本地开发中间文件，这些临时工具链和测试日志不再保留，重新构建需按 README 准备 SDK 和构建工具。
 
 ```powershell
 . .\intermediates\mewui-trial\toolchain\Enter-Linker.ps1

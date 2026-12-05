@@ -1,6 +1,6 @@
 # BPbar
 
-BPbar 在 Windows 通知区域显示已连接设备的电量。`codex/mewui-trial` 提供第一次 MewUI + Direct2D 界面试用。[试验路线图](docs/mewui-trial/roadmap.md) · [MewUI 界面设计](docs/ui-design/mewui-design.md) · [试验结果](docs/mewui-trial/action.md)
+BPbar 在 Windows 通知区域显示已连接设备的电量。主版本使用 MewUI + Direct2D，默认构建生成 Native AOT 单文件程序。2026-12-05，用户确认 `codex/mewui-trial` 的现有版本作为最终版并合入 `main`。[MewUI 界面设计](docs/ui-design/mewui-design.md) · [开发与验证记录](docs/mewui-trial/action.md)
 
 ## 使用
 

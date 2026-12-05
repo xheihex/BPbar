@@ -1,6 +1,6 @@
 # BPbar AI 开发规范
 
-本文件适用于整个 BPbar 仓库。BPbar 是使用 C# 和 .NET 10 的 Windows x64 蓝牙电量监控程序。本分支试用 MewUI + Direct2D，同时保留 WinUI 3 构建入口。
+本文件适用于整个 BPbar 仓库。BPbar 是使用 C# 和 .NET 10 的 Windows x64 蓝牙电量监控程序。主版本使用 MewUI + Direct2D，同时保留 WinUI 3 构建入口。
 
 ## 项目结构
 

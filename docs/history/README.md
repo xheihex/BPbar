@@ -2,6 +2,18 @@
 
 本目录记录 BPbar 独立建库前的已知迭代，以及从首个提交 `5eda209` 到本次整理基线 `a9bffb1` 的 `main` 历史。表内收录基线可达的全部 15 个提交，包括后来合入 `main` 的分支提交。时间采用 2026 年的 Git 提交者时间（UTC+08:00）。现行行为和实现见[软件需求](../requirements.md)、[前端设计与实现](../frontend-design.md)、[后端设计与实现](../backend-design.md)与[界面设计规范](../ui-design/README.md)。
 
+## 2026-12-05 MewUI 最终版合入主线
+
+用户确认 `codex/mewui-trial` 的现有 BPbar 可作为最终版，主线接纳截至 `5432926` 的 MewUI + Direct2D 实现。默认发布入口为 `app/BPbar.exe`，保留原有 WinUI 构建入口。同步更新 README 和开发规范中的主版本说明，既有验收记录和未验证场景保持原样。
+
+合并前重新运行默认构建和 `tools/Test.ps1`：独立输出发布成功，17 项协议、52 项后端、67 项 MewUI 视图断言及发布件桌面冒烟通过。正常运行的 `app/BPbar.exe` 被进程占用，保留该文件，其 SHA-256 仍为 `C1AC976AB041E821FACEFB1CA2EB8EE68758F606FDE2C6C5924F1B851698809C`，与此前最终版记录一致。本轮未重新进行蓝牙实机、混合 DPI 或 WinUI 回归。
+
+分支整理先推送全部本地分支，为旧开发分支建立 `archive/2026-12-05/<原分支名>` 远程标签，然后删除被最终版本替代的本地与远程分支；保留 `main` 和 `codex/mewui-trial`。本地清理范围为开发中间目录、可重新获取的依赖和旧试验工作树。最终程序、用户配置、`backups/` 与 `evidence/` 保留；旧工作树的发布件、配置和证据先迁回项目。详细执行结果单独写入用户桌面的 `BPbar-cleanup-2026-12-05.txt`，本页说明整理策略，实际结果以该记录为准。
+
+随后按用户追加要求，移除 `panel-settings-flicker-deprecated` 和 `winui3-ui-deprecated` 对应的本地及远程归档标签。两条线独有的 `d7eed3a`、`84ebfdb`、`ce5adb1` 不再保留于提交树；本地通过过期 reflog 和垃圾回收清除不可达对象。共享祖先与其他试验线继续保留。GitHub 服务端不可达对象的物理回收由平台管理。
+
+再次按用户追加要求，移除本地及远程 `archive/2026-12-05/codex/winui-exe-size` 标签，并修剪该试验线独有的 `721fe77` 提交；main 与其他保留引用均未使用该提交。
+
 ## 独立建库前的迭代
 
 | 阶段 | 需求、实现与反馈 |
@@ -31,7 +43,7 @@
 | 12-02 14:31 | `c55597c` 添加对 /dependency/ 目录的忽略规则 | 将本地依赖目录排除出 Git 跟踪。 |
 | 12-02 14:41 | `a9bffb1` Remove the legacy WPF implementation | 移除 WPF 入口、视图与专属测试。将 WinUI 仍依赖的桌面代码、清单和相应测试迁入现行工程，保留独立核心测试，并统一 SDK 检查和构建目录。[移除 WPF 后的验收](WINUI-ACCEPTANCE.md#2026-12-02-移除-wpf-后的验证) |
 
-在仓库内用 `git show <提交>` 查看完整提交正文和变更，用 `git log --first-parent a9bffb1` 查看当时的直接主线。旧 UI 2 原型可用 `git show 5eda209:docs/ui-design/prototype.svg` 查看，PNG 也保存在同一提交的 `docs/ui-design/prototype.png`。另外，Git 保留了基线之外的分支试验 `84ebfdb`（另一条 WinUI 试验线）、`721fe77`（单文件压缩）和 `d7eed3a`（焦点行为调整）。
+在仓库内用 `git show <提交>` 查看仍保留提交的完整正文和变更，用 `git log --first-parent a9bffb1` 查看当时的直接主线。旧 UI 2 原型可用 `git show 5eda209:docs/ui-design/prototype.svg` 查看，PNG 也保存在同一提交的 `docs/ui-design/prototype.png`。基线之外的 `721fe77`（单文件压缩）、另一条 WinUI 试验线 `84ebfdb` 和焦点行为调整 `d7eed3a` 已按上述追加要求清除，下段仅作为历史设计说明。
 
 WinUI 试验线中，用户要求读数与不可用文字切换时保持卡片稳定，电量条从上次位置更新，键盘重连期间继续支持失焦收起。用户选择了四边均匀的边框方案 A，并要求采用 Windows 11 设置那样的覆盖式下拉及 BPbar 主题配色。试验提交的边框按一个物理像素绘制，现行 WinUI 原型按 `main` 共享样式的 1 DIP 背板描边绘制。
 
