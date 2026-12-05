@@ -115,6 +115,11 @@ internal sealed class WinUiTests : App
             var root = (FrameworkElement)panel.Content;
             var cardSurface = (Border)view.Content;
             var cards = Part<StackPanel>(view, "Cards");
+            var reversed = new Snapshot { CheckedUtc = sample.CheckedUtc, Devices = DisplayModel.Groups(sample).Reverse().ToArray() };
+            panel.Update(reversed, false, prefs, _ => ReconnectStatus.Idle);
+            Check(Part<TextBlock>((DeviceCard)cards.Children[0], "DeviceName").Text == reversed.Devices[1].Name,
+                theme + " headset appears first when Windows returns the keyboard first");
+            Update();
             var earbuds = (DeviceCard)cards.Children[0];
             var keyboard = (DeviceCard)cards.Children[1];
             Check(panel.AppWindow.IsVisible && !panel.AppWindow.IsShownInSwitchers && view.ActualTheme == UiTheme.For(theme) &&

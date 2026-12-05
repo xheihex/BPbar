@@ -24,7 +24,7 @@ public sealed partial class BatteryView : UserControl
 
     internal void Update(Snapshot snapshot, bool refreshing, Settings preferences, Func<string, ReconnectStatus> reconnectStatus)
     {
-        var cached = DisplayModel.CachedGroups(snapshot, preferences);
+        var cached = DisplayModel.PanelOrder(DisplayModel.CachedGroups(snapshot, preferences));
         var visible = DisplayModel.VisibleGroups(snapshot, preferences).Select(g => g.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
         while (Cards.Children.Count > cached.Length) Cards.Children.RemoveAt(Cards.Children.Count - 1);
         for (int i = 0; i < cached.Length; ++i)

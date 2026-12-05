@@ -16,7 +16,7 @@ namespace BPbar
         private readonly Action<Settings> saveSettings;
         private readonly Action<Snapshot> saveSnapshot;
         private readonly Func<CatalogDevice[]> listDevices;
-        private readonly Func<Settings, CatalogDevice[], IReadOnlyDictionary<string, CancellationToken>, Task<Snapshot>> readBattery;
+        private readonly Func<Settings, CatalogDevice[], IReadOnlyDictionary<string, DeviceReadRequest>, Task<Snapshot>> readBattery;
         private readonly Func<string, bool?> readConnection;
         private readonly Dictionary<string, BluetoothLinkState> links = new(StringComparer.OrdinalIgnoreCase);
         private readonly ReconnectFeedback reconnectFeedback = new();
@@ -27,7 +27,7 @@ namespace BPbar
         private bool busy, exiting, checkingConnections, connectionRefreshPending, historyDirty;
         public BatteryMonitor(Settings settings, Action<Settings> saveSettings, Action<Snapshot> saveSnapshot,
             Func<CatalogDevice[]> listDevices = null,
-            Func<Settings, CatalogDevice[], IReadOnlyDictionary<string, CancellationToken>, Task<Snapshot>> readBattery = null,
+            Func<Settings, CatalogDevice[], IReadOnlyDictionary<string, DeviceReadRequest>, Task<Snapshot>> readBattery = null,
             Func<string, bool?> readConnection = null)
         {
             this.settings = settings;
@@ -228,7 +228,7 @@ namespace BPbar
             connectionRefreshPending = false;
             RefreshStarted?.Invoke();
             long request = ++catalogRequest;
-            var activeReads = new Dictionary<string, CancellationToken>(StringComparer.OrdinalIgnoreCase);
+            var activeReads = new Dictionary<string, DeviceReadRequest>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 var catalog = await Task.Run(listDevices);
@@ -237,10 +237,7 @@ namespace BPbar
                 latestCatalog = request;
                 ObserveCatalog(catalog);
                 foreach (var address in connected)
-                {
-                    var token = Link(address).BeginPendingRead();
-                    if (token.HasValue) activeReads.Add(address, token.Value);
-                }
+                    activeReads.Add(address, Link(address).BeginRead());
                 int revision = connectionRevision;
                 var poll = settings.Copy();
                 var next = await Task.Run(() => readBattery(poll, catalog, activeReads));
@@ -293,6 +290,8 @@ namespace BPbar
         }
     }
 
+    internal readonly record struct DeviceReadRequest(bool NewLink, CancellationToken Token);
+
     internal sealed class BluetoothLinkState
     {
         private CancellationTokenSource pendingRead,activeRead;
@@ -303,10 +302,12 @@ namespace BPbar
             pendingRead=new CancellationTokenSource();
         }
 
-        public CancellationToken? BeginPendingRead()
+        public DeviceReadRequest BeginRead()
         {
-            activeRead=pendingRead; pendingRead=null;
-            return activeRead==null ? (CancellationToken?)null : activeRead.Token;
+            bool newLink = pendingRead != null;
+            activeRead = pendingRead ?? new CancellationTokenSource();
+            pendingRead = null;
+            return new DeviceReadRequest(newLink, activeRead.Token);
         }
 
         public void CancelBatteryRead()

@@ -9,6 +9,7 @@ namespace BPbar
         public string Address;
         public bool Earbuds;
         public bool Audio;
+        public bool Headset;
         public int? LastCase;
     }
 

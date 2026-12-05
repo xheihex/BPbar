@@ -9,7 +9,7 @@ namespace BPbar
     {
         internal const int MaxAttempts = 3;
 
-        // One bounded series per device and connection. Ordinary reads remain single attempts.
+        // Newly connected devices and recoverable earbud reads share the same bounded schedule.
         public static async Task<T> Run<T>(Func<T> read, Func<T,bool> complete, Func<bool?> connected,
             CancellationToken token, Func<int,CancellationToken,Task> delay = null) where T : class
         {
@@ -17,9 +17,9 @@ namespace BPbar
             T result = null;
             for (int attempt = 1; attempt <= MaxAttempts && !token.IsCancellationRequested; attempt++)
             {
-                if(attempt>1 && connected()==false) break;
+                if(attempt>1 && connected()!=true) break;
                 result = read();
-                if (complete(result) || attempt == MaxAttempts || token.IsCancellationRequested || connected() == false)
+                if (complete(result) || attempt == MaxAttempts || token.IsCancellationRequested || connected() != true)
                     break;
                 try { await delay(2000 * attempt, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }

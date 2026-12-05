@@ -11,6 +11,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -27,6 +30,7 @@ namespace BPbar
         // Null means the response did not contain the per-component battery field.
         public bool? LeftAvailable { get; set; }
         public bool? RightAvailable { get; set; }
+        internal bool HasComponentReport => LeftAvailable.HasValue || RightAvailable.HasValue;
         public bool Connected { get; set; }
         // Physical connection to this PC, not merely an open battery-query socket.
         public bool ConnectionKnown { get; set; }
@@ -39,118 +43,85 @@ namespace BPbar
     // Read-only battery query. No pairing, configuration, firmware, or audio commands.
     public static class HuaweiBattery
     {
-        private sealed class RetryState { public int Failures; public long AfterMilliseconds; }
-        private static readonly object QueryGate = new object();
-        private static readonly Dictionary<ulong, RetryState> Retries = new Dictionary<ulong, RetryState>();
-        private static readonly Stopwatch RetryClock = Stopwatch.StartNew();
+        private static readonly Dictionary<ulong, EarbudQuerySession> Sessions = new();
 
-        internal static void ObserveDisconnected(string address)
-        {
-            ulong value;
-            if (UInt64.TryParse(BluetoothConnection.Normalize(address), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value))
-                lock (QueryGate) Retries.Remove(value);
-        }
+        public static HuaweiBatteryResult Query(string address, int timeoutMs) =>
+            QueryAsync(address, timeoutMs, false, CancellationToken.None).GetAwaiter().GetResult();
 
-        public static HuaweiBatteryResult Query(string address, int timeoutMs)
-        { return Query(address, timeoutMs, false); }
-
-        internal static HuaweiBatteryResult Query(string address, int timeoutMs, bool connectionRead)
+        internal static Task<HuaweiBatteryResult> QueryAsync(string address, int timeoutMs, bool newLink, CancellationToken token)
         {
             if (timeoutMs < 100 || timeoutMs > 60000)
-                throw new ArgumentOutOfRangeException("timeoutMs", "100..60000 milliseconds required");
-            // Serialize battery requests; manual refresh cannot bypass the same guard/backoff.
-            lock (QueryGate)
+                throw new ArgumentOutOfRangeException(nameof(timeoutMs), "100..60000 milliseconds required");
+            string digits = BluetoothConnection.Normalize(address);
+            if (digits.Length != 12 || !ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong target))
+                return Task.FromResult(new HuaweiBatteryResult { Status = "蓝牙地址无效" });
+
+            EarbudQuerySession session;
+            lock (Sessions)
             {
-                var result = new HuaweiBatteryResult();
-                string digits = BluetoothConnection.Normalize(address);
-                ulong btAddress;
-                if (digits.Length != 12 || !UInt64.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out btAddress))
-                { result.Status = "蓝牙地址无效"; return result; }
-
-                if (!ReadConnection(btAddress, result))
-                { Retries.Remove(btAddress); return result; }
-                RetryState retry;
-                if (!connectionRead && Retries.TryGetValue(btAddress, out retry) && retry.AfterMilliseconds > RetryClock.ElapsedMilliseconds)
-                {
-                    long seconds = (retry.AfterMilliseconds - RetryClock.ElapsedMilliseconds + 999) / 1000;
-                    result.Status = "电量通道暂不可用，" + seconds + " 秒后重试";
-                    return result;
-                }
-                try
-                {
-                    HuaweiBatteryResult parsed = QueryConnected(btAddress, timeoutMs);
-                    // QueryConnected has already disposed its socket. Discard its readings if
-                    // the PC link disappeared, rather than keeping our own query link alive.
-                    if (!ReadConnection(btAddress, result))
-                    { Retries.Remove(btAddress); return result; }
-                    parsed.Connected = true;
-                    parsed.ConnectionKnown = true;
-                    Retries.Remove(btAddress);
-                    return parsed;
-                }
-                catch (Exception e)
-                {
-                    var socketError = e as SocketException;
-                    string error = socketError == null ? e.Message :
-                        (socketError.NativeErrorCode == 10048
-                            ? "耳机电量通道已被其他软件占用 (10048)"
-                            : "蓝牙电量连接失败 (" + socketError.NativeErrorCode + "): " + e.Message);
-                    ReadConnection(btAddress, result);
-                    if (result.ConnectionKnown && !result.Connected)
-                    { Retries.Remove(btAddress); return result; }
-                    if (!Retries.TryGetValue(btAddress, out retry))
-                        Retries[btAddress] = retry = new RetryState();
-                    // A bounded connection series counts as one failure for the ordinary backoff.
-                    retry.Failures = connectionRead ? Math.Max(1, retry.Failures) : Math.Min(4, retry.Failures + 1);
-                    int delaySeconds = Math.Min(600, 120 << (retry.Failures - 1));
-                    retry.AfterMilliseconds = RetryClock.ElapsedMilliseconds + delaySeconds * 1000L;
-                    result.Status = error + "；" + delaySeconds + " 秒后重试";
-                    return result;
-                }
+                if (!Sessions.TryGetValue(target, out session))
+                    Sessions[target] = session = new EarbudQuerySession();
             }
-        }
-
-        private static bool ReadConnection(ulong address, HuaweiBatteryResult result)
-        {
-            string status;
-            bool? connected = BluetoothConnection.Read(address, out status);
-            result.ConnectionKnown = connected.HasValue;
-            result.Connected = connected == true;
-            result.Status = status;
-            return result.Connected;
+            HuaweiBatteryResult Link()
+            {
+                bool? connected = BluetoothConnection.Read(target, out string status);
+                return new HuaweiBatteryResult { Connected = connected == true, ConnectionKnown = connected.HasValue, Status = status };
+            }
+            return session.ReadAsync(newLink, token, Link, () => QueryConnected(target, timeoutMs),
+                message => Files.Log("RFCOMM " + digits + " " + message));
         }
 
         private static HuaweiBatteryResult QueryConnected(ulong btAddress, int timeoutMs)
         {
             var clock = Stopwatch.StartNew();
-            using (var socket = new RfcommSocket())
+            string stage = "创建电量通道";
+            try
             {
-                // Fail closed immediately before native connect; a stored paired address
-                // does not authorize waking/reconnecting an earbud currently used by a phone.
-                string status;
-                if (BluetoothConnection.Read(btAddress, out status) != true)
-                    throw new InvalidOperationException(status);
+                using var socket = new RfcommSocket();
+                stage = "连接 RFCOMM 通道 1";
                 socket.Connect(btAddress, 1, clock, timeoutMs);
+                stage = "发送电量请求";
                 socket.SendAll(HuaweiBatteryProtocol.BatteryRequest(), clock, timeoutMs);
-                var decoder = new HuaweiBatteryProtocol();
-                byte[] receive = new byte[1024];
-                while (clock.ElapsedMilliseconds < timeoutMs)
+                stage = "等待分耳响应";
+                return ReadResponse(buffer => socket.Receive(buffer, clock, timeoutMs));
+            }
+            catch (SocketException e)
+            {
+                string reason = e.NativeErrorCode == 10048 ? "通道占用" : e.Message;
+                throw new IOException($"{stage}（{e.NativeErrorCode}）：{reason}", e);
+            }
+            catch (Exception e) when (e is TimeoutException or EndOfStreamException)
+            {
+                throw new IOException($"{stage}：{e.Message}", e);
+            }
+        }
+
+        internal static HuaweiBatteryResult ReadResponse(Func<byte[], int> receive)
+        {
+            var decoder = new HuaweiBatteryProtocol();
+            var buffer = new byte[1024];
+            HuaweiBatteryResult aggregate = null;
+            while (true)
+            {
+                int count;
+                try { count = receive(buffer); }
+                catch (Exception e) when (aggregate != null && (e is TimeoutException or SocketException))
+                { return aggregate; }
+                if (count == 0) return aggregate ?? throw new EndOfStreamException("耳机已关闭电量连接");
+                foreach (var frame in decoder.Feed(buffer, count))
                 {
-                    int got = socket.Receive(receive, clock, timeoutMs);
-                    if (got == 0) throw new InvalidOperationException("耳机已关闭电量连接");
-                    foreach (byte[] frame in decoder.Feed(receive, got))
+                    if (!HuaweiBatteryProtocol.TryReadBattery(frame, out var parsed)) continue;
+                    parsed.ObservedUtc = DateTime.UtcNow;
+                    if (parsed.HasComponentReport)
                     {
-                        HuaweiBatteryResult parsed;
-                        if (!HuaweiBatteryProtocol.TryReadBattery(frame, out parsed)) continue;
-                        parsed.ObservedUtc = DateTime.UtcNow;
-                        parsed.Status = parsed.LeftAvailable.HasValue || parsed.RightAvailable.HasValue
-                            ? (parsed.Left.HasValue || parsed.Right.HasValue || parsed.Case.HasValue
-                                ? "已读取耳机上报的分项电量" : "设备未上报可用的分项电量")
-                            : "耳机仅上报汇总电量，分项暂不可用";
+                        parsed.Status = parsed.Left.HasValue || parsed.Right.HasValue || parsed.Case.HasValue
+                            ? "已读取耳机上报的分项电量" : "设备未上报可用的分项电量";
                         return parsed;
                     }
+                    // An aggregate notification can precede the answer to our request, even in the same recv.
+                    parsed.Status = "耳机仅上报汇总电量，分项暂不可用";
+                    aggregate = parsed;
                 }
-                throw new TimeoutException("等待电量响应超时");
             }
         }
 
@@ -172,7 +143,9 @@ namespace BPbar
             public RfcommSocket()
             {
                 if (StartupError != 0) throw new SocketException(StartupError);
-                handle = socket(32, 1, 3);
+                // A child process must not keep this exclusive channel open after closesocket.
+                const uint Overlapped = 0x01, NoHandleInherit = 0x80;
+                handle = WSASocketW(32, 1, 3, IntPtr.Zero, 0, Overlapped | NoHandleInherit);
                 if (handle == new IntPtr(-1)) throw LastError();
                 uint mode = 1;
                 if (ioctlsocket(handle, unchecked((int)0x8004667e), ref mode) != 0)
@@ -210,7 +183,7 @@ namespace BPbar
                         if (error == WouldBlock) continue;
                         throw new SocketException(error);
                     }
-                    if (sent == 0) throw new InvalidOperationException("耳机电量通道已关闭");
+                    if (sent == 0) throw new EndOfStreamException("耳机电量通道已关闭");
                     offset += sent;
                 }
             }
@@ -281,7 +254,7 @@ namespace BPbar
             [StructLayout(LayoutKind.Sequential)]
             private struct Timeval { public int Seconds; public int Microseconds; }
             [DllImport("ws2_32.dll")] private static extern int WSAStartup(ushort version, IntPtr data);
-            [DllImport("ws2_32.dll")] private static extern IntPtr socket(int af, int type, int protocol);
+            [DllImport("ws2_32.dll", ExactSpelling = true)] private static extern IntPtr WSASocketW(int af, int type, int protocol, IntPtr protocolInfo, uint group, uint flags);
             [DllImport("ws2_32.dll")] private static extern int ioctlsocket(IntPtr socket, int command, ref uint arg);
             [DllImport("ws2_32.dll")] private static extern int connect(IntPtr socket, ref SockaddrBth name, int length);
             [DllImport("ws2_32.dll")] private static extern int select(int ignored, IntPtr reads, IntPtr writes, IntPtr errors, ref Timeval timeout);

@@ -73,6 +73,25 @@ internal static class EarbudBatteryProtocolTests
         byte[] aggregateOnly = HuaweiBatteryProtocol.Frame(new byte[] { 1, 8, 1, 1, 60 });
         Check(HuaweiBatteryProtocol.TryReadBattery(aggregateOnly, out result) && result.Aggregate == 60 && !result.LeftAvailable.HasValue && !result.RightAvailable.HasValue,
             "aggregate-only observation does not invent per-ear connection states");
+        byte[] notification = HuaweiBatteryProtocol.Frame(new byte[] { 1, 0x27, 1, 1, 60 });
+        HuaweiBatteryResult Receive(params byte[][] chunks)
+        {
+            var queue = new Queue<byte[]>(chunks);
+            return HuaweiBattery.ReadResponse(buffer =>
+            {
+                if (!queue.TryDequeue(out var chunk)) throw new TimeoutException();
+                chunk.CopyTo(buffer, 0);
+                return chunk.Length;
+            });
+        }
+        Check(Receive(notification.Concat(rightOffline).ToArray()).Left == 75,
+            "a coalesced aggregate notification cannot mask the left ear's detailed reply");
+        Check(Receive(notification, rightOnlyFixture[..7], rightOnlyFixture[7..]).Right == 81,
+            "a fragmented right-only reply supersedes an earlier aggregate on the same socket");
+        Check(Receive(aggregateOnly).Aggregate == 60 && Receive(aggregateOnly, []).Aggregate == 60,
+            "deadline and orderly close both preserve the aggregate if no details arrive");
+        Check(Receive(notification, onlyUnknown).LeftAvailable == false,
+            "an explicit unavailable-component reply supersedes an earlier aggregate");
         Check(!HuaweiBatteryProtocol.TryReadBattery(HuaweiBatteryProtocol.BatteryRequest(), out result), "echoed request is not a battery response");
         byte[] otherCommand = HuaweiBatteryProtocol.Frame(new byte[] { 2, 8, 2, 3, 50, 60, 70 });
         Check(!HuaweiBatteryProtocol.TryReadBattery(otherCommand, out result), "unrelated device response ignored");

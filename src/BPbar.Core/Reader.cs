@@ -2,20 +2,18 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace BPbar
 {
     internal static class Reader
     {
-        // The diagnostic entry reads once. The resident session supplies one cancellation token
-        // for each newly connected device that qualifies for the bounded 0/2/4-second series.
+        // A diagnostic refresh has no connection-change event. The resident supplies a token per link.
         public static Snapshot Read(Settings settings) =>
-            ReadAsync(settings, BluetoothCatalog.List(), new Dictionary<string, CancellationToken>()).GetAwaiter().GetResult();
+            ReadAsync(settings, BluetoothCatalog.List(), new Dictionary<string, DeviceReadRequest>()).GetAwaiter().GetResult();
 
         internal static async Task<Snapshot> ReadAsync(Settings settings, CatalogDevice[] catalog,
-            IReadOnlyDictionary<string, CancellationToken> connectionReads)
+            IReadOnlyDictionary<string, DeviceReadRequest> connectionReads)
         {
             var history = settings.Devices.ToDictionary(d => d.Address, StringComparer.OrdinalIgnoreCase);
             var reads = catalog.Where(d => d.Connected)
@@ -27,33 +25,28 @@ namespace BPbar
                         || String.Equals(device.Address, BluetoothConnection.Normalize(settings.EarbudAddress), StringComparison.OrdinalIgnoreCase);
                     var identity = new KnownDevice { Address = device.Address,
                         Name = String.IsNullOrWhiteSpace(device.Name) ? known?.Name : device.Name,
-                        Earbuds = earbuds, Audio = earbuds || ((device.ClassOfDevice >> 8) & 31) == 4 };
-                    bool bounded = connectionReads.TryGetValue(device.Address, out var token);
+                        Earbuds = earbuds, Audio = earbuds || ((device.ClassOfDevice >> 8) & 31) == 4,
+                        Headset = earbuds || device.IsHeadset || known?.Headset == true };
+                    connectionReads.TryGetValue(device.Address, out var request);
                     try
                     {
                         if (earbuds)
                         {
-                            // Reset the old connection's backoff on this worker before the
-                            // new connection's first query, never after a newer result.
-                            if (bounded) HuaweiBattery.ObserveDisconnected(device.Address);
-                            HuaweiBatteryResult h = bounded
-                                ? await ConnectionBatteryRead.Run(() => HuaweiBattery.Query(device.Address, 6500, true),
-                                    result => result != null && result.LeftAvailable.HasValue && result.RightAvailable.HasValue,
-                                    () => BluetoothConnection.Read(device.Address, out _), token).ConfigureAwait(false)
-                                : HuaweiBattery.Query(device.Address, 6500);
+                            var h = await HuaweiBattery.QueryAsync(device.Address, 6500, request.NewLink, request.Token)
+                                .ConfigureAwait(false);
                             return EarbudGroup(identity, h, address => NativeKeyboardBattery.ReadPnpBattery(BluetoothCatalog.FindContainer(address)));
                         }
 
                         // The standard Windows container battery property is tried for every device.
                         // The HID++ fallback checks Logitech VID/PID before opening a vendor collection.
-                        KeyboardBatteryReading battery = bounded
+                        KeyboardBatteryReading battery = request.NewLink
                             ? await ConnectionBatteryRead.Run(() => NativeKeyboardBattery.Read(device.Address),
                                 b => b != null && (b.Percent.HasValue || b.BatteryUnsupported),
-                                () => BluetoothConnection.Read(device.Address, out _), token).ConfigureAwait(false)
+                                () => BluetoothConnection.Read(device.Address, out _), request.Token).ConfigureAwait(false)
                             : NativeKeyboardBattery.Read(device.Address);
                         if (battery == null || !battery.Connected)
                             return Unavailable(identity, battery?.ConnectionKnown == true ? false : null, battery?.Status);
-                        return new DeviceGroup { Address = identity.Address, Name = identity.Name, Letter = "K", Audio = identity.Audio,
+                        return new DeviceGroup { Address = identity.Address, Name = identity.Name, Letter = "K", Audio = identity.Audio, Headset = identity.Headset,
                             ComputerConnected = true, Values = new[] { new DeviceValue { Name = "电量", Percent = battery.Percent,
                                 Connected = true, ObservedUtc = battery.Percent.HasValue ? battery.ObservedUtc : null,
                                 Source = battery.Source, Status = battery.Status } } };
@@ -73,8 +66,9 @@ namespace BPbar
             }
             foreach (var known in history.Values.Where(d => !sampled.ContainsKey(d.Address)))
             {
-                bool listed = catalog.Any(d => String.Equals(known.Address, d.Address, StringComparison.OrdinalIgnoreCase));
-                sampled.Add(known.Address, Unavailable(known, listed ? false : BluetoothConnection.Read(known.Address, out _), "未取得电量"));
+                var listed = catalog.FirstOrDefault(d => String.Equals(known.Address, d.Address, StringComparison.OrdinalIgnoreCase));
+                var identity = listed?.IsHeadset == true ? known with { Headset = true } : known;
+                sampled.Add(known.Address, Unavailable(identity, listed != null ? false : BluetoothConnection.Read(known.Address, out _), "未取得电量"));
             }
             return CommitRead(settings, sampled.Values);
         }
@@ -92,6 +86,7 @@ namespace BPbar
                     known = Identity(group);
                 }
                 group.Name = known.Name;
+                if (group.Headset && !known.Headset) known = known with { Headset = true };
                 if (group.Letter == "F" && group.HasComputerLink)
                 {
                     var box = group.Values[2];
@@ -113,13 +108,13 @@ namespace BPbar
         }
 
         private static KnownDevice Identity(DeviceGroup group) => new KnownDevice { Name = group.Name,
-            Address = group.Address, Earbuds = group.Letter == "F", Audio = group.Audio };
+            Address = group.Address, Earbuds = group.Letter == "F", Audio = group.Audio, Headset = group.Headset };
 
         internal static DeviceGroup Unavailable(KnownDevice device, bool? linked, string status)
         {
             string[] names = device.Earbuds ? new[] { "左耳", "右耳", "充电盒" } : new[] { "电量" };
             return new DeviceGroup { Name = device.Name, Address = device.Address, Letter = device.Earbuds ? "F" : "K",
-                Audio = device.Audio, ComputerConnected = linked, Values = names.Select(name => new DeviceValue { Name = name,
+                Audio = device.Audio, Headset = device.Headset || device.Earbuds, ComputerConnected = linked, Values = names.Select(name => new DeviceValue { Name = name,
                     ConnectionKnown = linked == false, Status = status }).ToArray() };
         }
         internal static DeviceValue[] ComposeEarbuds(HuaweiBatteryResult sample)
@@ -147,8 +142,8 @@ namespace BPbar
                 return Unavailable(device, sample?.ConnectionKnown == true ? false : null, sample?.Status);
 
             var group = new DeviceGroup { Address = device.Address, Name = device.Name, Letter = "F",
-                Audio = true, ComputerConnected = true, Values = ComposeEarbuds(sample) };
-            if (sample.LeftAvailable.HasValue || sample.RightAvailable.HasValue) return group;
+                Audio = true, Headset = true, ComputerConnected = true, Values = ComposeEarbuds(sample) };
+            if (sample.HasComponentReport) return group;
 
             bool fromDevice = sample.Aggregate is >= 0 and <= 100;
             int? percent = fromDevice ? sample.Aggregate : readSystem(device.Address);

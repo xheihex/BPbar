@@ -64,7 +64,7 @@ internal sealed class BatteryView
         var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in visibleGroups)
         {
-            string key = string.IsNullOrEmpty(group.Address) ? group.Name : group.Address;
+            string key = CardKey(group);
             retained.Add(key);
             if (entries.TryGetValue(key, out var card) && card.Count != group.Values.Length)
                 RemoveCard(key, card);
@@ -73,7 +73,6 @@ internal sealed class BatteryView
             {
                 card = new BatteryCard(group.Values.Length, reconnect, remove);
                 entries.Add(key, card);
-                cards.Add(card.Root);
             }
             card.Update(group, refreshing, status(group.Address), colors, existing && animate);
         }
@@ -86,8 +85,17 @@ internal sealed class BatteryView
             });
             else RemoveCard(pair.Key, pair.Value);
         }
+        // Fading cards retain their place until they release their height.
+        var ordered = DisplayModel.PanelOrder(entries.Values.Select(card => card.Group).ToArray());
+        for (int position = 0; position < ordered.Length; position++)
+        {
+            var root = entries[CardKey(ordered[position])].Root;
+            if (position == cards.Count || cards[position] != root) cards.Insert(position, root);
+        }
         UpdateHeight();
     }
+
+    private static string CardKey(DeviceGroup group) => string.IsNullOrEmpty(group.Address) ? group.Name : group.Address;
 
     private void RemoveCard(string key, BatteryCard card)
     {
@@ -126,15 +134,15 @@ internal sealed class BatteryCard
     private readonly Button reconnect, remove;
     private readonly Reading[] readings;
     private readonly AnimationClock fade;
-    private DeviceGroup group;
+    internal DeviceGroup Group { get; private set; }
     internal Border Root { get; }
     internal int Count => readings.Length;
 
     internal BatteryCard(int count, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
     {
         bool multi = count > 1;
-        this.reconnect = BatteryView.ActionButton("重新连接", () => reconnect(this.group)).FontSize(11).Padding(6, 1).Height(26);
-        this.remove = BatteryView.ActionButton("删除", () => remove(this.group)).FontSize(11).Padding(6, 1).Height(26);
+        this.reconnect = BatteryView.ActionButton("重新连接", () => reconnect(Group)).FontSize(11).Padding(6, 1).Height(26);
+        this.remove = BatteryView.ActionButton("删除", () => remove(Group)).FontSize(11).Padding(6, 1).Height(26);
         var header = new Grid().Columns("*,Auto").Spacing(6).Children(name,
             new StackPanel().Horizontal().Spacing(4).CenterVertical().Column(1)
                 .Children(failure, this.reconnect, this.remove));
@@ -153,8 +161,8 @@ internal sealed class BatteryCard
         Root.Opacity = 1;
         Root.IsHitTestVisible = true;
         bool aggregate = next.ShowsHeadsetBattery;
-        bool sameLayout = group?.ShowsHeadsetBattery == aggregate;
-        group = next;
+        bool sameLayout = Group?.ShowsHeadsetBattery == aggregate;
+        Group = next;
         Root.Background = colors.Card;
         Root.BorderBrush = colors.Outline;
         name.Text = next.Name;

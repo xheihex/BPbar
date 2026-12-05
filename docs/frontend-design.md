@@ -35,6 +35,8 @@ WinUI 项目将 `src/BPbar.Core/` 的 C# 源码编译进应用。`TrayApplicatio
 
 ## 电量面板与托盘
 
+两个前端均使用 `DisplayModel.PanelOrder` 排列卡片。耳机排在最前，两组内均按当前区域的显示名称升序排列，忽略大小写，同名按地址排序。离线保留的卡片沿用保存的类别和名称。此排序用于面板，托盘分设备标识色仍按原有历史顺序分配。
+
 ### 面板打开与同步展示
 
 - `BatteryWindow` 使用透明宿主和单层圆角背板。根据鼠标所在显示器的工作区选取托盘侧锚点，设置预览使用设置窗口中心所在的显示器。卡片高度变化时重算客户区原点。按显示器缩放将 DIP 转为物理像素，通过原生窗口区域裁剪完整客户区。位置、窗口尺寸和裁剪半径一致时复用已有区域。[BatteryWindow](../src/BPbar.WinUI/Desktop/BatteryWindow.cs) · [NativeWindow](../src/BPbar.WinUI/Desktop/NativeWindow.cs) · [应用清单](../src/BPbar.WinUI/app.manifest)

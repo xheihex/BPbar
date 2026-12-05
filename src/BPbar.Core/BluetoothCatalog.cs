@@ -6,7 +6,15 @@ using Microsoft.Win32;
 
 namespace BPbar
 {
-    public sealed class CatalogDevice { public string Name; public string Address; public bool Connected; public uint ClassOfDevice; }
+    public sealed class CatalogDevice
+    {
+        public string Name;
+        public string Address;
+        public bool Connected;
+        public uint ClassOfDevice;
+        // Audio/video major class, then wearable headset, hands-free, or headphones.
+        internal bool IsHeadset => ((ClassOfDevice >> 8) & 31) == 4 && ((ClassOfDevice >> 2) & 63) is 1 or 2 or 6;
+    }
     internal static class BluetoothCatalog
     {
         internal static Guid FindContainer(string address)

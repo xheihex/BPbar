@@ -263,7 +263,7 @@ internal static class CoreTests
                 bool onlineAtStart = devices[0].Connected;
                 if (Interlocked.Increment(ref reads) == 1)
                 {
-                    sampling.SetResult(retries[address]);
+                    sampling.SetResult(retries[address].Token);
                     await release.Task;
                 }
                 return Reader.CommitRead(prefs, new[] { new DeviceGroup { Address = address, Name = catalog.Name,
@@ -322,6 +322,8 @@ internal static class CoreTests
                 unknown.Devices[0].HeadsetBattery.Name == "耳机电量" && DisplayModel.OverallPercent(unknown)==60,
                 "a Huawei aggregate supplies the headset value without assigning it to either ear");
             CheckSystemEarbudFallback();
+            CheckEarbudRecovery();
+            CheckPanelOrder();
             CheckPreferences();
             CheckDeviceHistory();
             CheckStaleConnection();
@@ -334,6 +336,65 @@ internal static class CoreTests
             Console.Error.WriteLine(e);
             return 1;
         }
+    }
+
+    private static void CheckEarbudRecovery()
+    {
+        var channel = new EarbudQuerySession();
+        var logs = new System.Collections.Generic.List<string>();
+        var waits = new System.Collections.Generic.List<int>();
+        long now = 0;
+        bool connected = true;
+        int attempts = 0;
+        HuaweiBatteryResult Link() => new() { Connected = connected, ConnectionKnown = true };
+        HuaweiBatteryResult Left() => new() { LeftAvailable = true, RightAvailable = false, Left = 47 };
+        HuaweiBatteryResult Busy() => throw new IOException("连接 RFCOMM 通道 1 失败（10048）：通道占用");
+        HuaweiBatteryResult Run(Func<HuaweiBatteryResult> read, bool newLink = false) =>
+            channel.ReadAsync(newLink, CancellationToken.None, Link, () => { attempts++; return read(); }, logs.Add,
+                (ms, token) => { waits.Add(ms); now += ms; return Task.CompletedTask; }, () => now).GetAwaiter().GetResult();
+
+        var result = Run(() => attempts == 1 ? Busy() : Left());
+        Check(result.Left == 47 && result.RightAvailable == false && attempts == 2 && waits.SequenceEqual([2000]),
+            "ordinary refresh recovers the active left ear after transient contention");
+        int remainingBusy = 2;
+        waits.Clear();
+        result = Run(() => remainingBusy-- > 0 ? Busy() : Left());
+        Check(result.Left == 47 && waits.SequenceEqual([2000, 4000]), "ordinary refresh recovers when Windows still reports busy on the second attempt");
+        int start = attempts;
+        result = Run(Busy);
+        Check(attempts == start + 3 && result.Status.Contains("10048") && result.Status.Contains("120 秒"), "three failed ordinary reads start a single cooldown with the transport error");
+        now += 1000;
+        int logged = logs.Count;
+        Check(Run(Left).Status.Contains("119 秒") && attempts == start + 3 && logs.Count == logged, "cooldown retains the cause without opening or logging another socket");
+        now += 119000;
+        Check(Run(Busy).Status.Contains("240 秒") && attempts == start + 6, "an exhausted second series increases ordinary backoff once");
+        waits.Clear();
+        remainingBusy = 2;
+        result = Run(() => remainingBusy-- > 0 ? Busy() : Left(), newLink: true);
+        Check(result.Left == 47 && waits.SequenceEqual([2000, 4000]), "a new link clears old backoff and has at most three attempts");
+        Check(Run(Busy).Status.Contains("120 秒"), "successful details reset exponential backoff");
+        int reports = 0;
+        result = Run(() => reports++ == 0 ? new HuaweiBatteryResult { Aggregate = 50 } : Busy(), newLink: true);
+        Check(result.Aggregate == 50 && !result.HasComponentReport, "current-series device aggregate survives a subsequent failed attempt");
+        result = Run(() => { connected = false; return Left(); });
+        Check(!result.Connected && result.Left == null && result.Aggregate == null, "link loss discards both details and aggregate before publication");
+    }
+
+    private static void CheckPanelOrder()
+    {
+        Check(new CatalogDevice { ClassOfDevice = 0x240404 }.IsHeadset && new CatalogDevice { ClassOfDevice = 0x0408 }.IsHeadset &&
+            new CatalogDevice { ClassOfDevice = 0x0418 }.IsHeadset && !new CatalogDevice { ClassOfDevice = 0x0414 }.IsHeadset,
+            "headset, hands-free and headphones are identified separately from loudspeakers");
+        var history = new Settings { Devices = [
+            new() { Address = "000000000004", Name = "beta" },
+            new() { Address = "000000000003", Name = "Alpha" },
+            new() { Address = "000000000002", Name = "Z", Audio = true, Earbuds = true },
+            new() { Address = "000000000001", Name = "z", Audio = true, Headset = true },
+        ] };
+        history.Normalize();
+        var groups = DisplayModel.CachedGroups(null, history);
+        Check(DisplayModel.PanelOrder(groups).Select(g => g.Address).SequenceEqual(history.Devices.Reverse().Select(d => d.Address)) &&
+            groups[0].Name == "beta", "cached panel sorts both groups by name, with a stable address tie-break and original tray order");
     }
 
     private static void CheckSystemEarbudFallback()

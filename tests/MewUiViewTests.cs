@@ -169,8 +169,11 @@ internal static class MewUiViewTests
             Application.Current.SetTheme(Enum.Parse<ThemeVariant>(theme));
             view.Update(groups, new DateTime(2026, 12, 5, 6, 30, 0, DateTimeKind.Utc), false, theme, _ => ReconnectStatus.Idle, animate);
         });
-        Update(devices, "Light", false);
+        Update([devices[1]], "Light", false);
+        Update([devices[1], devices[0]], "Light", false);
         var window = session.Run(() => Show(view.Root, 416, view.PreferredHeight));
+        double TitleY(string title) => session.Run(() => Find<TextBlock>(view.Root).Single(t => t.Text == title).CenterInWindow().Y);
+        Check(TitleY(devices[0].Name) < TitleY(devices[1].Name), "late-arriving headset is placed above the existing keyboard");
         double height = view.PreferredHeight;
         Check(session.Run(() => Find<Border>(view.Root).Count(b => b.Bounds.Height == 120 || b.Bounds.Height == 97)) == 2,
             "multi-unit and single cards arrange to 120 and 97 DIP");
@@ -223,6 +226,11 @@ internal static class MewUiViewTests
         Check(session.Run(() => Find<TextBlock>(view.Root).Any(title => title.Text == displayName)), "Windows device name preserves literal underscores");
         Check(session.Run(() => Find<Border>(view.Root).Count(card => card.Height == 97 && card.Bounds.Height == 97)) == 2,
             "online and offline single-unit cards have identical arranged heights");
+        var earlier = Group("A", "000000000004", 21);
+        Update([anotherSingle, earlier], "Light", false);
+        Check(TitleY(earlier.Name) < TitleY(displayName), "a new alphabetically earlier single-unit device moves before an existing card");
+        Update([anotherSingle, earlier], "Light", true);
+        Check(TitleY(earlier.Name) < TitleY(displayName), "subsequent refresh preserves alphabetical visual order");
         session.Run(window.Close);
     }
 
