@@ -11,7 +11,8 @@ namespace BPbar
         public static readonly string Root = Path.GetDirectoryName(AppDir.TrimEnd(Path.DirectorySeparatorChar))
             ?? Path.GetPathRoot(AppDir);
         public static readonly string Runtime = Path.Combine(Root, "intermediates", "runtime");
-        public static readonly string SettingsFile = Path.Combine(AppDir, "settings.json");
+        public static readonly string SettingsFile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BPbar", "settings.json");
         public static void Log(string message)
         {
             try

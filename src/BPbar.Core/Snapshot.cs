@@ -3,6 +3,15 @@ using System;
 
 namespace BPbar
 {
+    public sealed record KnownDevice
+    {
+        public string Name;
+        public string Address;
+        public bool Earbuds;
+        public bool Audio;
+        public int? LastCase;
+    }
+
     public sealed class DeviceValue
     {
         public string Name;
@@ -22,5 +31,6 @@ namespace BPbar
         public string EarbudAddress;
         public string KeyboardAddress;
         public DeviceValue[] Values;
+        public DeviceGroup[] Devices;
     }
 }

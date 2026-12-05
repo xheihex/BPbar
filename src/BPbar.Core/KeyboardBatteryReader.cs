@@ -15,10 +15,11 @@ namespace BPbar
 {
     public sealed class KeyboardBatteryReading
     {
-        public string Name = "Logitech K380";
+        public string Name;
         public string Address;
         public int? Percent;
         public bool Connected;
+        public bool ConnectionKnown;
         public bool BatteryUnsupported;
         public string Source = "无可用电量";
         public string Status;
@@ -41,7 +42,7 @@ namespace BPbar
                 KeyboardBatteryReading result = new KeyboardBatteryReading();
                 result.Address = Normalize(address);
                 BLUETOOTH_DEVICE_INFO info = new BLUETOOTH_DEVICE_INFO();
-                info.dwSize = (uint)Marshal.SizeOf(typeof(BLUETOOTH_DEVICE_INFO));
+                info.dwSize = (uint)Marshal.SizeOf<BLUETOOTH_DEVICE_INFO>();
                 ulong numericAddress;
                 if (!ulong.TryParse(result.Address, System.Globalization.NumberStyles.HexNumber,
                     System.Globalization.CultureInfo.InvariantCulture, out numericAddress))
@@ -49,11 +50,12 @@ namespace BPbar
                 info.Address = numericAddress;
                 uint error = BluetoothGetDeviceInfo(IntPtr.Zero, ref info);
                 if (error != 0) { result.Status = "无法查询键盘连接状态：" + error; return result; }
+                result.ConnectionKnown = true;
                 result.Connected = info.fConnected;
                 if (!string.IsNullOrEmpty(info.Name)) result.Name = info.Name;
                 if (!result.Connected) { result.Status = "未连接"; return result; }
                 Guid container = BluetoothCatalog.FindContainer(result.Address);
-                int? pnp = ReadPnpBattery(result.Address, container);
+                int? pnp = ReadPnpBattery(container);
                 if (pnp.HasValue)
                 {
                     result.Percent = pnp; result.Source = "Windows 设备电量（可能为系统缓存）";
@@ -124,8 +126,9 @@ namespace BPbar
         { return (address ?? "").Replace(":", "").Replace("-", "").Trim().ToUpperInvariant(); }
 
 
-        static int? ReadPnpBattery(string address, Guid container)
+        static int? ReadPnpBattery(Guid container)
         {
+            if (container == Guid.Empty) return null;
             IntPtr set = SetupDiGetClassDevs(IntPtr.Zero, null, IntPtr.Zero, 6);
             if (set == Invalid) return null;
             try
@@ -134,7 +137,7 @@ namespace BPbar
                 for (uint index = 0; SetupDiEnumDeviceInfo(set, index, ref data); ++index)
                 {
                     byte[] id = ReadProperty(set, ref data, ContainerKey);
-                    if (container == Guid.Empty || id == null || id.Length != 16 || new Guid(id) != container) continue;
+                    if (id == null || id.Length != 16 || new Guid(id) != container) continue;
                     byte[] battery = ReadProperty(set, ref data, BatteryKey);
                     if (battery != null && battery.Length > 0 && battery[0] <= 100) return battery[0];
                 }

@@ -42,6 +42,46 @@ try {
 }
 if ($CoreOnly) { return }
 
+if (!$WinUI) {
+    $work = Join-Path $projectRoot 'intermediates/mewui-trial'
+    $results = Join-Path $verification 'mewui'
+    $testBuild = Join-Path $work 'view-tests'
+    $binary = Join-Path $results 'BPbar.exe'
+    & (Join-Path $PSScriptRoot 'Publish-MewUI.ps1') -OutputFile $binary -DotNetPath $sdk
+    $previousPackages = $env:NUGET_PACKAGES
+    Push-Location -LiteralPath $projectRoot
+    try {
+        if (!$previousPackages) { $env:NUGET_PACKAGES = Join-Path $work 'packages' }
+        if (!$priorCliHome) { $env:DOTNET_CLI_HOME = Join-Path $work 'dotnet-home' }
+        & $sdk build tests/MewUiViewTests.csproj -c Release --nologo --artifacts-path $testBuild -o (Join-Path $testBuild 'runner') '-p:MewUITargetFrameworks=net10.0'
+        if ($LASTEXITCODE) { throw 'MewUI view test compilation failed.' }
+        & $sdk (Join-Path $testBuild 'runner/MewUiViewTests.dll') $results | Tee-Object -FilePath (Join-Path $results 'views.txt')
+        if ($LASTEXITCODE) { throw 'MewUI view regression failed.' }
+        # The smoke check observes visible Win32 windows. SW_HIDE would also hide
+        # the first settings window. The WinExe needs no extra console.
+        $smoke = [Diagnostics.ProcessStartInfo]::new($binary, '--smoke')
+        $smoke.WorkingDirectory = $results
+        $smoke.UseShellExecute = $false
+        $smoke.CreateNoWindow = $true
+        $smoke.RedirectStandardError = $true
+        $runner = [Diagnostics.Process]::Start($smoke)
+        try {
+            $phaseLog = $runner.StandardError.ReadToEndAsync()
+            $finished = $runner.WaitForExit(30000)
+            if (!$finished) { $runner.Kill(); $runner.WaitForExit() }
+            $phaseLog.GetAwaiter().GetResult() | Set-Content (Join-Path $results 'desktop.txt')
+            if (!$finished) { throw 'MewUI desktop smoke test timed out.' }
+            if ($runner.ExitCode -ne 0) { throw "MewUI desktop smoke test failed ($($runner.ExitCode))." }
+            'MewUI desktop smoke passed.'
+        } finally { $runner.Dispose() }
+    } finally {
+        Pop-Location
+        $env:DOTNET_CLI_HOME = $priorCliHome
+        $env:NUGET_PACKAGES = $previousPackages
+    }
+    return
+}
+
 $winuiDirectory = Join-Path $verification 'winui'
 $winuiExe = Join-Path $winuiDirectory 'BPbar-WinUI.exe'
 $winuiLog = Join-Path $winuiDirectory 'results.txt'

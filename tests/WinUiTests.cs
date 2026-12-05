@@ -114,8 +114,9 @@ internal sealed class WinUiTests : App
             await Settle();
             var root = (FrameworkElement)panel.Content;
             var cardSurface = (Border)view.Content;
-            var earbuds = Part<DeviceCard>(view, "Earbuds");
-            var keyboard = Part<DeviceCard>(view, "Keyboard");
+            var cards = Part<StackPanel>(view, "Cards");
+            var earbuds = (DeviceCard)cards.Children[0];
+            var keyboard = (DeviceCard)cards.Children[1];
             Check(panel.AppWindow.IsVisible && !panel.AppWindow.IsShownInSwitchers && view.ActualTheme == UiTheme.For(theme) &&
                   earbuds.Visibility == Visibility.Visible && keyboard.Visibility == Visibility.Visible,
                 theme + " panel opens in the requested theme with two cards and no taskbar entry");
@@ -334,10 +335,11 @@ internal sealed class WinUiTests : App
         var feedback = new ReconnectFeedback();
         var view = new BatteryView(() => { }, () => { }, _ => { }, _ => { });
         var panel = new BatteryWindow(view, MakeMenu(() => { }), input);
-        var keyboard = Part<DeviceCard>(view, "Keyboard");
+        var sample = Sample();
+        panel.Update(sample, false, prefs, _ => ReconnectStatus.Idle);
+        var keyboard = (DeviceCard)Part<StackPanel>(view, "Cards").Children[1];
         var status = Part<TextBlock>(keyboard, "Status");
         var retry = Part<Button>(keyboard, "ReconnectButton");
-        var sample = Sample();
         Point cursor = Cursor.Position;
 
         void Update(bool refreshing = false)
@@ -405,7 +407,7 @@ internal sealed class WinUiTests : App
 
     private static async Task VerifySettingsAndMenu(string theme)
     {
-        var prefs = new Settings { Theme = theme, PollSeconds = 120 };
+        var prefs = new Settings { Theme = theme, PollSeconds = 120, SeparateIcons = true };
         int saves = 0, startupWrites = 0, commands = 0;
         bool failSave = false, failStartup = false;
         var settings = new SettingsWindow(prefs, next =>

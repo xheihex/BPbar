@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using Aprillz.MewUI;
+using Aprillz.MewUI.Controls;
+
+namespace BPbar.MewUI;
+
+internal sealed class DesktopHost : IDisposable
+{
+    private readonly BatteryMonitor monitor;
+    private readonly DemoSession demo;
+    private readonly BatteryView batteryView;
+    private readonly TrayPresenter tray;
+    private readonly PanelHost panel;
+    private readonly DispatcherTimer poll, connections;
+    private readonly IconSource icon = IconSource.FromResource<DesktopHost>("BPbar.app.ico");
+    private readonly Command show = new("bpbar.panel", "显示电量面板"), refresh = new("bpbar.refresh", "立即刷新"),
+        configure = new("bpbar.settings", "设置"), folder = new("bpbar.folder", "打开程序文件夹"), exit = new("bpbar.exit", "退出");
+    private Window settingsWindow;
+    private SettingsView settingsView;
+    private RegisteredWaitHandle showWait, settingsWait;
+    private DispatcherTimer smokeTimer;
+    private bool disposed;
+
+    private Settings Current => demo?.Settings ?? monitor.Settings;
+    private Snapshot Snapshot => demo?.Snapshot ?? monitor.Snapshot;
+    internal bool SmokePassed { get; private set; }
+
+    internal DesktopHost(bool useDemo)
+    {
+        if (useDemo) demo = new DemoSession();
+        else
+        {
+            var preferences = JsonFiles.ReadSettings();
+            preferences.Normalize();
+            monitor = new BatteryMonitor(preferences, JsonFiles.SaveSettings, JsonFiles.SaveSnapshot);
+        }
+        ApplyTheme();
+        batteryView = new BatteryView(Refresh, ShowSettings, Reconnect, Remove);
+        panel = new PanelHost(batteryView, CreateMenu(), RenderPanel, visible =>
+        {
+            if (demo != null) demo.Feedback.SetPanelVisible(visible);
+            else monitor.SetReconnectPanelVisible(visible);
+        });
+        tray = new TrayPresenter(CreateMenu, point => panel.Show(point));
+        poll = new DispatcherTimer(TimeSpan.FromSeconds(Current.PollSeconds));
+        connections = new DispatcherTimer(TimeSpan.FromSeconds(2));
+        if (monitor != null)
+        {
+            poll.Tick += monitor.Refresh;
+            connections.Tick += monitor.CheckConnections;
+            monitor.RefreshStarted += () => { poll.Stop(); Render(); };
+            monitor.RefreshCompleted += pending => { Render(); if (!pending) poll.Start(); };
+            monitor.ReconnectStatusChanged += Render;
+        }
+        Application.Current.ThemeChanged += OnThemeChanged;
+    }
+
+    internal void Start(EventWaitHandle showEvent, EventWaitHandle settingsEvent, bool background, bool openSettings, bool smoke)
+    {
+        var commands = Application.Current.Commands;
+        commands.Register(show, ShowPanel);
+        commands.Register(refresh, Refresh, () => monitor?.IsRefreshing != true);
+        commands.Register(configure, ShowSettings);
+        commands.Register(folder, () =>
+        {
+            var launch = new ProcessStartInfo("explorer.exe");
+            launch.ArgumentList.Add(Files.AppDir);
+            Process.Start(launch)?.Dispose();
+        });
+        commands.Register(exit, Exit);
+        var dispatcher = Application.Current.Dispatcher;
+        showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => dispatcher.BeginInvoke(() => { if (!disposed) ShowPanel(); }), null, -1, false);
+        settingsWait = ThreadPool.RegisterWaitForSingleObject(settingsEvent, (_, _) => dispatcher.BeginInvoke(() => { if (!disposed) ShowSettings(); }), null, -1, false);
+
+        Render();
+        if (openSettings) ShowSettings();
+        else if (!background && !smoke) ShowPanel();
+        else panel.Warm();
+        monitor?.Start();
+        if (monitor != null) connections.Start();
+        if (smoke) StartSmoke();
+    }
+
+    private ContextMenu CreateMenu()
+    {
+        var menu = new ContextMenu { MinWidth = 284, ItemHeight = 36 };
+        menu.AddItem(show); menu.AddItem(refresh); menu.AddItem(configure);
+        menu.AddSeparator(); menu.AddItem(folder); menu.AddSeparator(); menu.AddItem(exit);
+        return menu;
+    }
+
+    private void ShowPanel() => panel.Show(DesktopNative.Cursor);
+    private void Refresh()
+    {
+        if (demo == null) monitor.Refresh();
+        else { demo.Refresh(); Render(); }
+    }
+
+    private void Reconnect(DeviceGroup group)
+    {
+        if (demo == null) monitor.ReconnectDevice(group);
+        else { demo.Feedback.SetStatus(group.Address, ReconnectStatus.Failed); Render(); }
+    }
+
+    private void Remove(DeviceGroup group)
+    {
+        if (demo != null) { demo.Remove(group); Render(); return; }
+        if (monitor.RemoveDevice(group, out string error)) Render();
+        else if (error != null) DesktopNative.ShowError(error);
+    }
+
+    private void RenderPanel() => batteryView.Update(DisplayModel.VisibleGroups(Snapshot, Current),
+        Snapshot?.CheckedUtc, monitor?.IsRefreshing == true, Current.Theme, address => demo != null
+            ? demo.Feedback.GetDisplayStatus(address, panel.Preparing)
+            : monitor.GetReconnectDisplayStatus(address, panel.Preparing), panel.Visible);
+
+    private void Render()
+    {
+        if (disposed) return;
+        RenderPanel();
+        tray.Render(DisplayModel.VisibleGroups(Snapshot, Current), DisplayModel.CachedGroups(Snapshot, Current), Current);
+    }
+
+    private void ApplyTheme() => Application.Current.SetTheme(Current.Theme switch
+    {
+        "Dark" => ThemeVariant.Dark, "Light" => ThemeVariant.Light, _ => ThemeVariant.System
+    });
+
+    private void OnThemeChanged(Theme previous, Theme next)
+    {
+        Render();
+        settingsView?.ApplyTheme(Current.Theme);
+    }
+
+    private string ApplySettings(Settings next)
+    {
+        var old = Current;
+        if (old.HasSamePreferences(next)) return null;
+        if (demo == null)
+        {
+            string error = monitor.ApplySettings(next);
+            if (error != null) return error;
+        }
+        else { next.Devices = old.Devices; demo.Settings = next; }
+        if (old.PollSeconds != Current.PollSeconds) poll.Interval = TimeSpan.FromSeconds(Current.PollSeconds);
+        if (old.Theme != Current.Theme) ApplyTheme();
+        Render();
+        return null;
+    }
+
+    private void ShowSettings()
+    {
+        if (settingsWindow != null)
+        {
+            if (settingsWindow.WindowState == WindowState.Minimized) settingsWindow.Restore();
+            settingsWindow.Activate();
+            return;
+        }
+        settingsView = new SettingsView(Current, ApplySettings, demo?.Login ?? DesktopNative.LoginEnabled(), enabled =>
+        {
+            if (demo == null) return DesktopNative.SetLogin(enabled);
+            demo.Login = enabled;
+            return null;
+        });
+        var window = settingsWindow = new Window
+        {
+            Title = "BPbar · 设置", Icon = icon, CanMaximize = false,
+            Padding = Thickness.Zero, WindowSize = WindowSize.Fixed(520, 384), Content = settingsView.Root
+        };
+        void Preview() => Application.Current.Dispatcher.BeginInvoke(() =>
+        {
+            if (!disposed && window == settingsWindow && DesktopNative.HasForeground(window) && window.WindowState != WindowState.Minimized)
+                panel.Show(DesktopNative.Center(window), window);
+        });
+        window.Activated += Preview;
+        window.PreviewMouseDown += _ => { if (!panel.Visible && !panel.Preparing) Preview(); };
+        window.WindowStateChanged += state =>
+        {
+            if (state == WindowState.Minimized && panel.Preview) panel.Hide();
+        };
+        window.NativeMessage += message =>
+        {
+            if (message is Win32NativeMessageEventArgs native && native.Msg == 0x0003) panel.ReanchorPreview(window);
+        };
+        window.KeyDown += e =>
+        {
+            if (!e.Handled && e.Key == Key.Escape && !settingsView.IsChoiceOpen) { e.Handled = true; window.Close(); }
+        };
+        window.Closing += _ => settingsView.FlushIntervalEdit();
+        window.Closed += () =>
+        {
+            if (panel.Preview) panel.Hide();
+            settingsWindow = null; settingsView = null;
+        };
+        window.Show();
+        Preview();
+    }
+
+    // Each phase observes a delivered frame or a realized native window. A missing event fails the run.
+    private void StartSmoke()
+    {
+        int phase = -1, lastPhase = -2, ticks = 0;
+        smokeTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(150));
+        smokeTimer.Tick += () =>
+        {
+            if (phase != lastPhase)
+            {
+                lastPhase = phase;
+                Console.Error.WriteLine($"smoke phase {phase}: panel visible={panel.Visible}, preparing={panel.Preparing}, settings HWND={settingsWindow?.Handle}, visible={DesktopNative.IsVisible(settingsWindow)}, active={settingsWindow?.IsActive}");
+            }
+            if (++ticks > 55)
+            {
+                Console.Error.WriteLine($"smoke timed out at phase {phase}: visible={panel.Visible}, preparing={panel.Preparing}");
+                Exit();
+                return;
+            }
+            switch (phase)
+            {
+                // Start after the startup message pump has settled, as on a tray click.
+                case -1 when ticks >= 3:
+                    ShowPanel(); phase++; break;
+                case 0 when panel.Visible:
+                    panel.Hide(); phase++; break;
+                case 1:
+                    ShowPanel(); phase++; break;
+                case 2 when panel.Visible:
+                    Refresh(); ShowSettings(); phase++; break;
+                case 3 when DesktopNative.IsVisible(settingsWindow) &&
+                    (!DesktopNative.HasForeground(settingsWindow) || (panel.Visible && panel.Preview)):
+                    Console.Error.WriteLine($"smoke settings foreground={DesktopNative.HasForeground(settingsWindow)}, preview={panel.Visible && panel.Preview}");
+                    var preferences = Current.Copy();
+                    preferences.Theme = "Dark";
+                    preferences.SeparateIcons = true;
+                    ApplySettings(preferences);
+                    settingsWindow.Close(); phase++; break;
+                case 4:
+                    Refresh(); Refresh(); ShowPanel(); phase++; break;
+                case 5 when panel.Visible:
+                    SmokePassed = DisplayModel.VisibleGroups(Snapshot, Current).Length == 0;
+                    Console.Error.WriteLine($"smoke empty state: {SmokePassed}");
+                    Exit(); break;
+            }
+        };
+        smokeTimer.Start();
+    }
+
+    private void Exit()
+    {
+        Dispose();
+        Application.Shutdown();
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        if (Application.IsRunning) Application.Current.ThemeChanged -= OnThemeChanged;
+        showWait?.Unregister(null);
+        settingsWait?.Unregister(null);
+        smokeTimer?.Dispose();
+        connections.Dispose();
+        poll.Dispose();
+        monitor?.Dispose();
+        tray.Dispose();
+        if (Application.IsRunning) settingsWindow?.Close();
+        panel.Dispose();
+    }
+}

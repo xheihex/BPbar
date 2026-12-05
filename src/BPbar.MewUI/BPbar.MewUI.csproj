@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>BPbar</AssemblyName>
+    <RootNamespace>BPbar.MewUI</RootNamespace>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <ApplicationManifest>../BPbar.WinUI/app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../docs/ui-design/app-icon.ico</ApplicationIcon>
+    <MewUIRoot>$(MSBuildThisFileDirectory)../../dependency/MewUI</MewUIRoot>
+    <MewUIAutomation>true</MewUIAutomation>
+    <MEWUI_PREVIEW>0</MEWUI_PREVIEW>
+    <MewUIDevTools>false</MewUIDevTools>
+    <MewUIHotReload>false</MewUIHotReload>
+    <MewUIManagedFileDialogs>false</MewUIManagedFileDialogs>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MewUIRoot)/src/MewUI.Backend.Direct2D/MewUI.Backend.Direct2D.csproj" />
+    <Compile Include="../BPbar.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <Compile Include="../BPbar.WinUI/Desktop/TrayPlacement.cs;../BPbar.WinUI/Desktop/PanelInputMonitor.cs" Link="Desktop/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="BPbar.app.ico" />
+    <EmbeddedResource Include="$(MewUIRoot)/LICENSE" LogicalName="MewUI.LICENSE" />
+    <EmbeddedResource Include="$(MewUIRoot)/THIRD_PARTY_NOTICES.md" LogicalName="MewUI.THIRD_PARTY_NOTICES" />
+  </ItemGroup>
+  <Import Project="$(MewUIRoot)/build/Aprillz.MewUI.Core.targets" />
+</Project>

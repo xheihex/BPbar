@@ -186,7 +186,7 @@ namespace BPbar
             public void Connect(ulong address, uint channel, Stopwatch clock, int timeoutMs)
             {
                 var endpoint = new SockaddrBth { Family = 32, Address = address, Service = Guid.Empty, Port = channel };
-                if (connect(handle, ref endpoint, Marshal.SizeOf(typeof(SockaddrBth))) == 0) return;
+                if (connect(handle, ref endpoint, Marshal.SizeOf<SockaddrBth>()) == 0) return;
                 int error = WSAGetLastError();
                 if (error != WouldBlock && error != 10036) throw new SocketException(error);
                 Wait(false, true, clock, timeoutMs);
@@ -320,7 +320,7 @@ namespace BPbar
             paired = false;
             try
             {
-                Info info = new Info { Size = Marshal.SizeOf(typeof(Info)), Address = address };
+                Info info = new Info { Size = Marshal.SizeOf<Info>(), Address = address };
                 uint error = BluetoothGetDeviceInfo(IntPtr.Zero, ref info);
                 if (error != 0)
                 { status = "无法确认耳机已连接电脑（" + error + "），已跳过主动查询"; return null; }

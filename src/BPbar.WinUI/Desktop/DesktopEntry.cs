@@ -19,7 +19,7 @@ namespace BPbar
             {
                 if (listDevices)
                 {
-                    JsonFiles.Save(Path.Combine(Files.Runtime, "devices.json"), BluetoothCatalog.List());
+                    JsonFiles.SaveDevices(BluetoothCatalog.List());
                     return 0;
                 }
                 if (readSnapshot)
@@ -27,8 +27,7 @@ namespace BPbar
                     Settings settings = JsonFiles.ReadSettings();
                     Snapshot snapshot = Reader.Read(settings);
                     JsonFiles.SaveSnapshot(snapshot);
-                    JsonFiles.SaveSettings(settings);
-                    return snapshot.Values.All(x => x.Percent.HasValue) ? 0 : 2;
+                    return snapshot.Values.Any(DisplayModel.HasLiveBattery) ? 0 : 2;
                 }
 
                 bool created, openSettings = args.Contains("--settings");

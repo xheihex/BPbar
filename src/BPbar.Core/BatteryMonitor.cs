@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -14,18 +15,27 @@ namespace BPbar
         private Snapshot snapshot;
         private readonly Action<Settings> saveSettings;
         private readonly Action<Snapshot> saveSnapshot;
-        private readonly BluetoothLinkState earbudLink = new BluetoothLinkState();
-        private readonly BluetoothLinkState keyboardLink = new BluetoothLinkState();
-        private readonly ReconnectFeedback reconnectFeedback = new ReconnectFeedback();
-        private readonly CancellationTokenSource reconnectCancellation = new CancellationTokenSource();
-        private int reconnectRevision;
-        private bool busy, exiting, checkingConnections, connectionRefreshPending, resetEarbudBackoff;
-
-        public BatteryMonitor(Settings settings, Action<Settings> saveSettings, Action<Snapshot> saveSnapshot)
+        private readonly Func<CatalogDevice[]> listDevices;
+        private readonly Func<Settings, CatalogDevice[], IReadOnlyDictionary<string, CancellationToken>, Task<Snapshot>> readBattery;
+        private readonly Func<string, bool?> readConnection;
+        private readonly Dictionary<string, BluetoothLinkState> links = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ReconnectFeedback reconnectFeedback = new();
+        private readonly CancellationTokenSource reconnectCancellation = new();
+        private HashSet<string> connected = new(StringComparer.OrdinalIgnoreCase);
+        private int connectionRevision;
+        private long catalogRequest, latestCatalog;
+        private bool busy, exiting, checkingConnections, connectionRefreshPending, historyDirty;
+        public BatteryMonitor(Settings settings, Action<Settings> saveSettings, Action<Snapshot> saveSnapshot,
+            Func<CatalogDevice[]> listDevices = null,
+            Func<Settings, CatalogDevice[], IReadOnlyDictionary<string, CancellationToken>, Task<Snapshot>> readBattery = null,
+            Func<string, bool?> readConnection = null)
         {
             this.settings = settings;
             this.saveSettings = saveSettings;
             this.saveSnapshot = saveSnapshot;
+            this.listDevices = listDevices ?? BluetoothCatalog.List;
+            this.readBattery = readBattery ?? Reader.ReadAsync;
+            this.readConnection = readConnection ?? (address => BluetoothConnection.Read(address, out _));
         }
 
         public Settings Settings { get { return settings; } }
@@ -37,17 +47,12 @@ namespace BPbar
         public event Action<bool> RefreshCompleted;
         public event Action ReconnectStatusChanged;
 
-        public void Start()
-        {
-            earbudLink.ScheduleBatteryRead();
-            keyboardLink.ScheduleBatteryRead();
-            CheckConnections();
-            Refresh();
-        }
+        public void Start() => Refresh();
 
         public string ApplySettings(Settings next)
         {
             if (settings.HasSamePreferences(next)) return null;
+            next.Devices = settings.Devices;
             next.EarbudAddress = settings.EarbudAddress;
             next.KeyboardAddress = settings.KeyboardAddress;
             next.RemovedDeviceAddresses = settings.RemovedDeviceAddresses;
@@ -59,6 +64,7 @@ namespace BPbar
             }
 
             settings = next;
+            historyDirty = false;
             return null;
         }
 
@@ -70,24 +76,33 @@ namespace BPbar
                 .FirstOrDefault(g => g.Letter == requested.Letter && g.Address == requested.Address);
             if (group == null || !group.CanRemove || IsReconnecting(group.Address)
                 || GetReconnectStatus(group.Address) == ReconnectStatus.Connected) return false;
-            string status;
-            if (BluetoothConnection.Read(group.Address, out status) == true)
+            if (readConnection(group.Address) != false)
             {
                 Refresh();
                 return false;
             }
 
-            string[] previous = settings.RemovedDeviceAddresses;
-            settings.RemovedDeviceAddresses = previous.Concat(new[] { group.Address }).ToArray();
-            try { saveSettings(settings); }
+            var next = settings.Copy();
+            next.Devices = settings.Devices.Where(d => !String.Equals(d.Address, group.Address, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (String.Equals(BluetoothConnection.Normalize(next.EarbudAddress), group.Address, StringComparison.OrdinalIgnoreCase))
+                next.EarbudAddress = "";
+            if (String.Equals(BluetoothConnection.Normalize(next.KeyboardAddress), group.Address, StringComparison.OrdinalIgnoreCase))
+                next.KeyboardAddress = "";
+            next.RemovedDeviceAddresses = next.RemovedDeviceAddresses.Where(a =>
+                !String.Equals(BluetoothConnection.Normalize(a), group.Address, StringComparison.OrdinalIgnoreCase)).ToArray();
+            try { saveSettings(next); }
             catch (Exception e)
             {
-                settings.RemovedDeviceAddresses = previous;
-                Files.Log("remove device cache: " + e.Message);
-                error = "无法删除设备缓存：" + e.Message;
+                Files.Log("remove device history: " + e.Message);
+                error = "无法删除设备历史：" + e.Message;
                 return false;
             }
 
+            settings = next;
+            historyDirty = false;
+            connectionRevision++;
+            snapshot = Reader.CommitRead(next, snapshot.Devices.Where(g =>
+                !String.Equals(g.Address, group.Address, StringComparison.OrdinalIgnoreCase)));
             reconnectFeedback.Remove(group.Address);
             return true;
         }
@@ -125,42 +140,28 @@ namespace BPbar
             if(state==ReconnectStatus.Connecting || state==ReconnectStatus.Connected) return;
 
             reconnectFeedback.SetStatus(group.Address, ReconnectStatus.Connecting);
-            reconnectRevision++;
+            connectionRevision++;
             NotifyReconnectStatusChanged();
-            bool audioDevice=group.Letter=="F";
-            bool connected=false;
-            CancellationToken cancellation=reconnectCancellation.Token;
+            bool succeeded = false;
+            CancellationToken cancellation = reconnectCancellation.Token;
             try
             {
-                connected=await Task.Run(()=>BluetoothReconnect.TryConnect(group.Address,audioDevice,cancellation),cancellation);
+                succeeded = await Task.Run(() => BluetoothReconnect.TryConnect(group.Address, group.Audio || group.Letter == "F",
+                    cancellation), cancellation);
             }
-            catch(Exception e)
+            catch (Exception e)
             {
-                if(cancellation.IsCancellationRequested) return;
-                Files.Log("reconnect "+group.Name+": "+e.Message);
+                if (cancellation.IsCancellationRequested) return;
+                Files.Log("reconnect " + group.Name + ": " + e.Message);
             }
-            if(exiting) return;
+            if (exiting) return;
 
-            reconnectRevision++;
-            string currentAddress=audioDevice ? settings.EarbudAddress : settings.KeyboardAddress;
-            if(!String.Equals(group.Address,BluetoothConnection.Normalize(currentAddress),StringComparison.OrdinalIgnoreCase))
-            {
-                reconnectFeedback.Remove(group.Address);
-                NotifyReconnectStatusChanged();
-                return;
-            }
-
-            reconnectFeedback.SetStatus(group.Address, connected ? ReconnectStatus.Connected : ReconnectStatus.Failed);
-            if(connected)
-            {
-                var link=audioDevice ? earbudLink : keyboardLink;
-                link.Observe(currentAddress,true);
-                link.ScheduleBatteryRead();
-            }
-            connectionRefreshPending=true;
-            if(busy) NotifyReconnectStatusChanged(); else Refresh();
+            connectionRevision++;
+            reconnectFeedback.SetStatus(group.Address, succeeded ? ReconnectStatus.Connected : ReconnectStatus.Failed);
+            if (succeeded) Link(group.Address).ScheduleBatteryRead();
+            connectionRefreshPending = true;
+            if (busy) NotifyReconnectStatusChanged(); else Refresh();
         }
-
         private bool UpdateReconnectFromLink(string address,bool? connected)
         {
             ReconnectStatus state=GetReconnectStatus(address);
@@ -174,117 +175,126 @@ namespace BPbar
             if (ReconnectStatusChanged != null) ReconnectStatusChanged();
         }
 
-        private bool RestoreCachedDevice(string address)
+        private BluetoothLinkState Link(string address)
         {
-            string normalized=BluetoothConnection.Normalize(address);
-            if(!settings.RemovedDeviceAddresses.Contains(normalized,StringComparer.OrdinalIgnoreCase)) return false;
-            settings.RemovedDeviceAddresses=settings.RemovedDeviceAddresses.Where(a=>!String.Equals(a,normalized,StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (!links.TryGetValue(address, out var link))
+                links.Add(address, link = new BluetoothLinkState());
+            return link;
+        }
+
+        private bool ObserveCatalog(CatalogDevice[] catalog)
+        {
+            var next = catalog.Where(d => d.Connected).Select(d => d.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (connected.SetEquals(next)) return false;
+            foreach (string address in next.Except(connected, StringComparer.OrdinalIgnoreCase))
+            {
+                Link(address).ScheduleBatteryRead();
+                UpdateReconnectFromLink(address, true);
+            }
+            foreach (string address in connected.Except(next, StringComparer.OrdinalIgnoreCase))
+            {
+                Link(address).CancelBatteryRead();
+                UpdateReconnectFromLink(address, false);
+            }
+            connected = next;
+            connectionRevision++;
             return true;
         }
+
         public async void CheckConnections()
         {
-            if(checkingConnections || exiting) return;
-            string earbudAddress=settings.EarbudAddress, keyboardAddress=settings.KeyboardAddress;
-            if(String.IsNullOrWhiteSpace(earbudAddress) && String.IsNullOrWhiteSpace(keyboardAddress)) return;
-            string[] removedAtSample=settings.RemovedDeviceAddresses;
-            int revisionAtSample=reconnectRevision;
-            bool checkEarbud=!IsReconnecting(earbudAddress), checkKeyboard=!IsReconnecting(keyboardAddress);
-            checkingConnections=true;
+            if (checkingConnections || exiting) return;
+            checkingConnections = true;
+            long request = ++catalogRequest;
             try
             {
-                // Read only Windows' existing link state. Battery I/O remains in Refresh.
-                var links=await Task.Run(()=>
+                var catalog = await Task.Run(listDevices);
+                if (exiting || request < latestCatalog) return;
+                latestCatalog = request;
+                if (ObserveCatalog(catalog))
                 {
-                    string status;
-                    return Tuple.Create(checkEarbud ? BluetoothConnection.Read(earbudAddress,out status) : null,
-                        checkKeyboard ? BluetoothConnection.Read(keyboardAddress,out status) : null);
-                });
-                // Ignore samples that straddle a cache removal or manual reconnect.
-                if(exiting || removedAtSample!=settings.RemovedDeviceAddresses || revisionAtSample!=reconnectRevision) return;
-                bool sameEarbud=String.Equals(settings.EarbudAddress,earbudAddress,StringComparison.OrdinalIgnoreCase);
-                bool sameKeyboard=String.Equals(settings.KeyboardAddress,keyboardAddress,StringComparison.OrdinalIgnoreCase);
-                bool earbudChanged=sameEarbud && (earbudLink.Observe(earbudAddress,links.Item1)
-                    | UpdateReconnectFromLink(earbudAddress,links.Item1));
-                bool keyboardChanged=sameKeyboard && (keyboardLink.Observe(keyboardAddress,links.Item2)
-                    | UpdateReconnectFromLink(keyboardAddress,links.Item2));
-                bool restored=sameEarbud && links.Item1==true && RestoreCachedDevice(earbudAddress);
-                restored |= sameKeyboard && links.Item2==true && RestoreCachedDevice(keyboardAddress);
-                if(!earbudChanged && !keyboardChanged && !restored) return;
-                if(earbudChanged)
-                {
-                    if(links.Item1==true) earbudLink.ScheduleBatteryRead();
-                    else { earbudLink.CancelBatteryRead(); resetEarbudBackoff=true; }
+                    connectionRefreshPending = true;
+                    if (!busy) Refresh();
                 }
-                if(keyboardChanged)
-                {
-                    if(links.Item2==true) keyboardLink.ScheduleBatteryRead();
-                    else keyboardLink.CancelBatteryRead();
-                }
-                connectionRefreshPending=true;
-                if(busy) NotifyReconnectStatusChanged(); else Refresh();
             }
-            finally { checkingConnections=false; }
+            catch (Exception error) { Files.Log("connection check: " + error.Message); }
+            finally { checkingConnections = false; }
         }
+
         public async void Refresh()
         {
-            if(busy || exiting) return;
-            CancellationToken? earbudRetry=earbudLink.BeginPendingRead(), keyboardRetry=keyboardLink.BeginPendingRead();
-            int revisionAtSample=reconnectRevision;
-            bool clearEarbudBackoff=resetEarbudBackoff;
-            resetEarbudBackoff=false; connectionRefreshPending=false;
+            if (busy || exiting) return;
             busy = true;
-            if (RefreshStarted != null) RefreshStarted();
-            Settings poll=new Settings { EarbudAddress=settings.EarbudAddress,KeyboardAddress=settings.KeyboardAddress };
+            connectionRefreshPending = false;
+            RefreshStarted?.Invoke();
+            long request = ++catalogRequest;
+            var activeReads = new Dictionary<string, CancellationToken>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                Snapshot next=await Task.Run(()=>
+                var catalog = await Task.Run(listDevices);
+                if (exiting) return;
+                if (request < latestCatalog) { connectionRefreshPending = true; return; }
+                latestCatalog = request;
+                ObserveCatalog(catalog);
+                foreach (var address in connected)
                 {
-                    if(clearEarbudBackoff) HuaweiBattery.ObserveDisconnected(poll.EarbudAddress);
-                    return Reader.Read(poll,earbudRetry,keyboardRetry);
-                });
-                if(exiting || (earbudRetry.HasValue && earbudRetry.Value.IsCancellationRequested)
-                    || (keyboardRetry.HasValue && keyboardRetry.Value.IsCancellationRequested)) return;
-                if(revisionAtSample!=reconnectRevision && connectionRefreshPending) return;
-                snapshot=next; settings.EarbudAddress=poll.EarbudAddress; settings.KeyboardAddress=poll.KeyboardAddress;
-                foreach(DeviceGroup group in DisplayModel.Groups(next).Where(g=>g.HasComputerLink))
-                {
-                    ReconnectStatus state = GetReconnectStatus(group.Address);
-                    if (state == ReconnectStatus.Connected || state == ReconnectStatus.Failed)
-                        reconnectFeedback.Remove(group.Address);
-                    RestoreCachedDevice(group.Address);
+                    var token = Link(address).BeginPendingRead();
+                    if (token.HasValue) activeReads.Add(address, token.Value);
                 }
-                try { saveSettings(settings); } catch(Exception e) { Files.Log("settings: "+e.Message); }
-                try { saveSnapshot(next); } catch(Exception e) { Files.Log("snapshot save: "+e.Message); }
-                Files.Log(String.Join(" | ",next.Values.Select(v=>v.Name+": "+DisplayModel.Percent(v.Percent)+" "+v.Status)));
+                int revision = connectionRevision;
+                var poll = settings.Copy();
+                var next = await Task.Run(() => readBattery(poll, catalog, activeReads));
+                if (exiting) return;
+                if (revision != connectionRevision)
+                {
+                    connectionRefreshPending = true;
+                    return;
+                }
+
+                snapshot = next;
+                if (!settings.Devices.SequenceEqual(poll.Devices))
+                {
+                    settings.Devices = poll.Devices;
+                    historyDirty = true;
+                }
+                foreach (DeviceGroup group in next.Devices.Where(g => g.HasComputerLink))
+                    if (GetReconnectStatus(group.Address) is ReconnectStatus.Failed or ReconnectStatus.Connected)
+                        reconnectFeedback.Remove(group.Address);
+                if (historyDirty)
+                {
+                    try { saveSettings(settings); historyDirty = false; }
+                    catch (Exception e) { Files.Log("settings: " + e.Message); }
+                }
+                try { saveSnapshot(next); } catch (Exception e) { Files.Log("snapshot save: " + e.Message); }
             }
-            catch(Exception e) { snapshot=Reader.Failure(settings,e.Message); Files.Log("refresh: "+e); }
+            catch (Exception error)
+            {
+                snapshot = Reader.Failure(settings, error.Message);
+                Files.Log("refresh: " + error);
+            }
             finally
             {
-                earbudLink.CompleteBatteryRead(); keyboardLink.CompleteBatteryRead();
-                busy=false;
-                if(!exiting)
+                foreach (var address in activeReads.Keys) Link(address).CompleteBatteryRead();
+                busy = false;
+                if (!exiting)
                 {
-                    if (RefreshCompleted != null) RefreshCompleted(connectionRefreshPending);
+                    RefreshCompleted?.Invoke(connectionRefreshPending);
                     if (connectionRefreshPending) Refresh();
                 }
             }
         }
-
         public void Dispose()
         {
             if (exiting) return;
             exiting = true;
             reconnectCancellation.Cancel();
             reconnectCancellation.Dispose();
-            earbudLink.CancelBatteryRead();
-            keyboardLink.CancelBatteryRead();
+            foreach (var link in links.Values) link.CancelBatteryRead();
         }
     }
 
     internal sealed class BluetoothLinkState
     {
-        private string address;
-        private bool? connected;
         private CancellationTokenSource pendingRead,activeRead;
 
         public void ScheduleBatteryRead()
@@ -310,17 +320,5 @@ namespace BPbar
             if(activeRead!=null) { activeRead.Dispose(); activeRead=null; }
         }
 
-        public bool Observe(string deviceAddress,bool? state)
-        {
-            if(!String.Equals(address,deviceAddress,StringComparison.OrdinalIgnoreCase))
-            {
-                address=deviceAddress;
-                connected=null;
-            }
-            if(!state.HasValue) return false;
-            bool changed=connected.HasValue && connected!=state;
-            connected=state;
-            return changed;
-        }
     }
 }

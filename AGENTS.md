@@ -1,6 +1,6 @@
 # BPbar AI 开发规范
 
-本文件适用于整个 BPbar 仓库。BPbar 是 Windows x64 蓝牙电量监控程序，使用 C#、WinUI 3 和 .NET 10。
+本文件适用于整个 BPbar 仓库。BPbar 是使用 C# 和 .NET 10 的 Windows x64 蓝牙电量监控程序。本分支试用 MewUI + Direct2D，同时保留 WinUI 3 构建入口。
 
 ## 项目结构
 
@@ -8,6 +8,7 @@
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `src/BPbar.Core/`                                         | 共用的 C# 源码，包括 Windows 蓝牙枚举、设备读数和重连、电量模型、限次重试及刷新状态。 |
 | `src/BPbar.Core/BatteryMonitor.cs`                        | 协调连接变化、定时或手动刷新、重连和设备缓存，通过回调保存数据并通知前端。            |
+| `src/BPbar.MewUI/`、`src/BPbar.MewUI/Views/`              | MewUI 常驻宿主、托盘、面板、设置窗口及控件，使用固定提交的 MewUI 源码引用。 |
 | `src/BPbar.WinUI/`                                        | WinUI 3 界面和窗口宿主，含主题资源、面板首帧呈现与失焦收起模块、设置窗口和原生菜单。  |
 | `src/BPbar.WinUI/Desktop/`                                | 单实例协调、诊断命令、登录启动和 JSON 持久化，以及托盘、桌面窗口和输入监听。          |
 | `src/BPbar.WinUI/Views/`、`src/BPbar.WinUI/Ui/Theme.xaml` | 面板、设置、菜单视图及共享主题模板。                                                  |
@@ -23,7 +24,7 @@
 1. 开始前查看 Git 状态，阅读[需求](docs/requirements.md)、相关的[前端设计](docs/frontend-design.md)或[后端设计](docs/backend-design.md)及代码。保留用户已有修改，对照当前需求明确改动范围和验收条件。
 2. 新功能先明确用户可见行为、边界场景和兼容性，再沿现有模块和构建入口实现。修复问题先定位可复现条件、预期行为及根因，修改负责该行为的模块。已有测试覆盖不足且能确定复现条件时，补充针对性的回归测试。
 3. 蓝牙改动应维护现有电脑连接检查，保持电量查询的只读范围。区分整台设备的连接状态、分耳状态和电量缺失。涉及连接变化时检查重试上限、断开取消和旧结果处理。涉及设置时验证现有 `settings.json` 可继续读取。
-4. 界面改动沿用 `Ui/Theme.xaml` 的共享模板和[界面设计规范](docs/ui-design/README.md)。检查受影响的面板、设置和托盘入口，并按改动范围核对深浅主题、缩放和窗口定位。
+4. 界面改动遵循[界面设计规范](docs/ui-design/README.md)。MewUI 使用[首版设计](docs/ui-design/mewui-design.md)中的主题和控件，WinUI 使用 `Ui/Theme.xaml` 的共享模板。检查受影响的面板、设置和托盘入口，并按改动范围核对深浅主题、缩放和窗口定位。
 
 ## 开发时同步更新文档
 
@@ -41,13 +42,13 @@
 
 ## 构建与验收
 
-从 BPbar 仓库根目录构建并验证 WinUI 3 版。
+从 BPbar 仓库根目录构建并验证 MewUI 版。
 
 ```powershell
 .\tools\Build.ps1
 .\tools\Test.ps1
 ```
 
-WinUI 3 产物为 `app/BPbar-WinUI.exe`。已有命令中的 `-WinUI` 仍可使用。仅验证共用层时使用 `Test.ps1 -CoreOnly`。校验构建可使用 `-OutputPath` 指定任务中间目录，输出保留文件名 `BPbar-WinUI.exe`。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
+默认产物为 `app/BPbar.exe`。用 `Build.ps1 -WinUI` 和 `Test.ps1 -WinUI` 单独构建或验证 WinUI 3 版，产物为 `app/BPbar-WinUI.exe`。仅验证共用层时使用 `Test.ps1 -CoreOnly`。校验构建可使用 `-OutputPath` 指定任务中间目录。自动测试日志和离屏渲染保存在 `intermediates/verification/`。
 
 代码交付前检查受影响的正常入口与边界，并根据任务安排运行构建和现有测试。文档改动检查链接和说明是否与当前实现一致。交付说明列出行为变更、更新过的文档及已完成的验证。

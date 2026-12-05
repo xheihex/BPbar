@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,110 +9,143 @@ namespace BPbar
 {
     internal static class Reader
     {
-        public static Snapshot Read(Settings settings, CancellationToken? earbudRetry=null, CancellationToken? keyboardRetry=null)
+        // The diagnostic entry reads once. The resident session supplies one cancellation token
+        // for each newly connected device that qualifies for the bounded 0/2/4-second series.
+        public static Snapshot Read(Settings settings) =>
+            ReadAsync(settings, BluetoothCatalog.List(), new Dictionary<string, CancellationToken>()).GetAwaiter().GetResult();
+
+        internal static async Task<Snapshot> ReadAsync(Settings settings, CatalogDevice[] catalog,
+            IReadOnlyDictionary<string, CancellationToken> connectionReads)
         {
-            CatalogDevice[] devices = BluetoothCatalog.List();
-            if (String.IsNullOrWhiteSpace(settings.EarbudAddress))
-            {
-                CatalogDevice d = devices.FirstOrDefault(x => x.Name.IndexOf("FreeClip", StringComparison.OrdinalIgnoreCase) >= 0);
-                if (d != null) settings.EarbudAddress = d.Address;
-            }
-            if (String.IsNullOrWhiteSpace(settings.KeyboardAddress))
-            {
-                CatalogDevice d = devices.FirstOrDefault(x => x.Name.IndexOf("K380", StringComparison.OrdinalIgnoreCase) >= 0);
-                if (d != null) settings.KeyboardAddress = d.Address;
-            }
-            var huaweiTask = Task.Run(async () => {
-                try
+            var history = settings.Devices.ToDictionary(d => d.Address, StringComparer.OrdinalIgnoreCase);
+            var reads = catalog.Where(d => d.Connected)
+                .DistinctBy(d => d.Address, StringComparer.OrdinalIgnoreCase)
+                .Select(device => Task.Run(async () =>
                 {
-                    if (String.IsNullOrWhiteSpace(settings.EarbudAddress)) return null;
-                    string address=settings.EarbudAddress;
-                    if(earbudRetry.HasValue)
-                        return await ConnectionBatteryRead.Run(()=>HuaweiBattery.Query(address,6500,true),
-                            h=>h!=null && h.LeftAvailable.HasValue && h.RightAvailable.HasValue,
-                            ()=>ReadConnection(address),earbudRetry.Value).ConfigureAwait(false);
-                    CatalogDevice earbud = devices.FirstOrDefault(x => String.Equals(BluetoothConnection.Normalize(x.Address),
-                        BluetoothConnection.Normalize(address), StringComparison.OrdinalIgnoreCase));
-                    if (earbud == null || !earbud.Connected)
+                    history.TryGetValue(device.Address, out KnownDevice known);
+                    bool earbuds = known?.Earbuds == true || device.Name.Contains("FreeClip", StringComparison.OrdinalIgnoreCase)
+                        || String.Equals(device.Address, BluetoothConnection.Normalize(settings.EarbudAddress), StringComparison.OrdinalIgnoreCase);
+                    var identity = new KnownDevice { Address = device.Address,
+                        Name = String.IsNullOrWhiteSpace(device.Name) ? known?.Name : device.Name,
+                        Earbuds = earbuds, Audio = earbuds || ((device.ClassOfDevice >> 8) & 31) == 4 };
+                    bool bounded = connectionReads.TryGetValue(device.Address, out var token);
+                    try
                     {
-                        if (earbud != null) HuaweiBattery.ObserveDisconnected(address);
-                        return new HuaweiBatteryResult { ConnectionKnown=earbud != null, Status=earbud == null
-                            ? "无法确认耳机已连接电脑，已跳过主动查询" : "耳机未连接电脑，已跳过主动查询" };
+                        if (earbuds)
+                        {
+                            // Reset the old connection's backoff on this worker before the
+                            // new connection's first query, never after a newer result.
+                            if (bounded) HuaweiBattery.ObserveDisconnected(device.Address);
+                            HuaweiBatteryResult h = bounded
+                                ? await ConnectionBatteryRead.Run(() => HuaweiBattery.Query(device.Address, 6500, true),
+                                    result => result != null && result.LeftAvailable.HasValue && result.RightAvailable.HasValue,
+                                    () => BluetoothConnection.Read(device.Address, out _), token).ConfigureAwait(false)
+                                : HuaweiBattery.Query(device.Address, 6500);
+                            if (h == null || !h.Connected) return Unavailable(identity, h?.ConnectionKnown == true ? false : null, h?.Status);
+                            return new DeviceGroup { Address = identity.Address, Name = identity.Name, Letter = "F",
+                                Audio = true, ComputerConnected = true,
+                                Values = ComposeEarbuds(h) };
+                        }
+
+                        // The standard Windows container battery property is tried for every device.
+                        // The HID++ fallback checks Logitech VID/PID before opening a vendor collection.
+                        KeyboardBatteryReading battery = bounded
+                            ? await ConnectionBatteryRead.Run(() => NativeKeyboardBattery.Read(device.Address),
+                                b => b != null && (b.Percent.HasValue || b.BatteryUnsupported),
+                                () => BluetoothConnection.Read(device.Address, out _), token).ConfigureAwait(false)
+                            : NativeKeyboardBattery.Read(device.Address);
+                        if (battery == null || !battery.Connected)
+                            return Unavailable(identity, battery?.ConnectionKnown == true ? false : null, battery?.Status);
+                        return new DeviceGroup { Address = identity.Address, Name = identity.Name, Letter = "K", Audio = identity.Audio,
+                            ComputerConnected = true, Values = new[] { new DeviceValue { Name = "电量", Percent = battery.Percent,
+                                Connected = true, ObservedUtc = battery.Percent.HasValue ? battery.ObservedUtc : null,
+                                Source = battery.Source, Status = battery.Status } } };
                     }
-                    return HuaweiBattery.Query(address, 6500);
-                }
-                catch(Exception e) { return new HuaweiBatteryResult { Status="本轮读取失败："+e.Message }; }
-            });
-            var keyboardTask = Task.Run(async () => {
-                string address=settings.KeyboardAddress;
-                if(String.IsNullOrWhiteSpace(address)) return null;
-                if(!keyboardRetry.HasValue) return ReadKeyboard(address);
-                return await ConnectionBatteryRead.Run(()=>ReadKeyboard(address),
-                    k=>k!=null && (k.Percent.HasValue || k.BatteryUnsupported),
-                    ()=>ReadConnection(address),keyboardRetry.Value).ConfigureAwait(false);
-            });
-            Task.WaitAll(huaweiTask, keyboardTask);
-            HuaweiBatteryResult huawei = huaweiTask.Result;
-            // The keyboard read can outlast the earbud query. Recheck after both finish
-            // so a detached PC link cannot revive a reading from the start of this round.
-            if (huawei != null && huawei.Connected)
+                    catch (Exception error)
+                    {
+                        return Unavailable(identity, null, error.Message);
+                    }
+                })).ToArray();
+            var sampled = (await Task.WhenAll(reads).ConfigureAwait(false)).ToDictionary(g => g.Address, StringComparer.OrdinalIgnoreCase);
+            // A slower sibling query may have outlived this device's PC connection.
+            foreach (string address in sampled.Keys.ToArray())
             {
-                string status;
-                bool? connected = BluetoothConnection.Read(settings.EarbudAddress, out status);
-                if (connected != true)
-                {
-                    if (connected == false) HuaweiBattery.ObserveDisconnected(settings.EarbudAddress);
-                    huawei = new HuaweiBatteryResult { ConnectionKnown=connected.HasValue, Status=status };
-                }
+                var group = sampled[address];
+                bool? linked = BluetoothConnection.Read(address, out string status);
+                if (linked != true) sampled[address] = Unavailable(Identity(group), linked, status);
             }
-            return Compose(settings, devices, huawei, keyboardTask.Result);
-        }
-        private static bool? ReadConnection(string address)
-        {
-            string status;
-            return BluetoothConnection.Read(address,out status);
-        }
-        private static KeyboardBatteryReading ReadKeyboard(string address)
-        {
-            try { return NativeKeyboardBattery.Read(address); }
-            catch(Exception e) { return new KeyboardBatteryReading { Status="本轮读取失败："+e.Message,Source="读取异常" }; }
+            foreach (var known in history.Values.Where(d => !sampled.ContainsKey(d.Address)))
+            {
+                bool listed = catalog.Any(d => String.Equals(known.Address, d.Address, StringComparison.OrdinalIgnoreCase));
+                sampled.Add(known.Address, Unavailable(known, listed ? false : BluetoothConnection.Read(known.Address, out _), "未取得电量"));
+            }
+            return CommitRead(settings, sampled.Values);
         }
 
-        // Pure projection shared by live reads and deterministic single-ear tests.
-        internal static Snapshot Compose(Settings settings, CatalogDevice[] devices, HuaweiBatteryResult h, KeyboardBatteryReading k)
+        internal static Snapshot CommitRead(Settings settings, IEnumerable<DeviceGroup> samples)
         {
-            devices = devices ?? new CatalogDevice[0];
-            // The query's fresh state wins over the catalog captured before IO started.
-            bool hc = h != null ? h.Connected : devices.Any(x => String.Equals(BluetoothConnection.Normalize(x.Address),
-                BluetoothConnection.Normalize(settings.EarbudAddress), StringComparison.OrdinalIgnoreCase) && x.Connected);
-            bool linkKnown = h == null || h.ConnectionKnown || h.Connected;
-            string hs = h == null ? "未找到已配对的 FreeClip" : h.Status;
-            DateTime? ht = hc && h != null && (h.Left.HasValue || h.Right.HasValue || h.Case.HasValue) ? (DateTime?)h.ObservedUtc : null;
-            bool leftKnown = linkKnown && (!hc || (h != null && h.LeftAvailable.HasValue));
-            bool rightKnown = linkKnown && (!hc || (h != null && h.RightAvailable.HasValue));
-            bool leftConnected = hc && h != null && h.LeftAvailable == true;
-            bool rightConnected = hc && h != null && h.RightAvailable == true;
-            return new Snapshot
+            var history = settings.Devices.ToDictionary(d => d.Address, StringComparer.OrdinalIgnoreCase);
+            var groups = new Dictionary<string, DeviceGroup>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in samples)
             {
-                CheckedUtc = DateTime.UtcNow, EarbudAddress = settings.EarbudAddress, KeyboardAddress = settings.KeyboardAddress,
-                Values = new[] {
-                    new DeviceValue { Name="左耳", Percent=leftConnected && h != null ? h.Left : null, Connected=leftConnected, ConnectionKnown=leftKnown,
-                        ObservedUtc=leftConnected && h != null && h.Left.HasValue ? ht : null, Source="Huawei RFCOMM",
-                        Status=!linkKnown || !hc ? hs : !leftKnown ? "状态未知（未返回分耳状态）；"+hs : !leftConnected ? "未连接（设备本轮未上报）" : hs },
-                    new DeviceValue { Name="右耳", Percent=rightConnected && h != null ? h.Right : null, Connected=rightConnected, ConnectionKnown=rightKnown,
-                        ObservedUtc=rightConnected && h != null && h.Right.HasValue ? ht : null, Source="Huawei RFCOMM",
-                        Status=!linkKnown || !hc ? hs : !rightKnown ? "状态未知（未返回分耳状态）；"+hs : !rightConnected ? "未连接（设备本轮未上报）" : hs },
-                    new DeviceValue { Name="充电盒", Percent=hc && h != null ? h.Case : null, Connected=hc, ConnectionKnown=linkKnown, ObservedUtc=ht, Source="Huawei RFCOMM · 设备最近报告值", Status=hs },
-                    new DeviceValue { Name="K380 键盘", Percent=k == null ? null : k.Percent, Connected=k != null && k.Connected,
-                        ObservedUtc=k != null && k.Percent.HasValue ? (DateTime?)k.ObservedUtc : null, Source=k == null ? "" : k.Source,
-                        Status=k == null ? "未找到已配对的 K380" : k.Status }
+                bool live = group.HasComputerLink && group.Values.Any(DisplayModel.HasLiveBattery);
+                if (!history.TryGetValue(group.Address, out var known))
+                {
+                    if (!live || String.IsNullOrWhiteSpace(group.Name)) continue;
+                    known = Identity(group);
                 }
+                group.Name = known.Name;
+                if (group.Letter == "F" && group.HasComputerLink)
+                {
+                    var box = group.Values[2];
+                    if (DisplayModel.HasLiveBattery(box)) known = known with { LastCase = box.Percent };
+                    else if (known.LastCase.HasValue)
+                    {
+                        box.Percent = known.LastCase;
+                        box.Connected = box.ConnectionKnown = true;
+                        box.Source = "设备最近报告值";
+                    }
+                }
+                history[group.Address] = known;
+                groups[group.Address] = group;
+            }
+            settings.Devices = history.Values.ToArray();
+            var visible = settings.Devices.Select(d => groups.TryGetValue(d.Address, out var g)
+                ? g : Unavailable(d, null, "等待检查连接")).ToArray();
+            return new Snapshot { CheckedUtc = DateTime.UtcNow, Devices = visible, Values = visible.SelectMany(g => g.Values).ToArray() };
+        }
+
+        private static KnownDevice Identity(DeviceGroup group) => new KnownDevice { Name = group.Name,
+            Address = group.Address, Earbuds = group.Letter == "F", Audio = group.Audio };
+
+        internal static DeviceGroup Unavailable(KnownDevice device, bool? linked, string status)
+        {
+            string[] names = device.Earbuds ? new[] { "左耳", "右耳", "充电盒" } : new[] { "电量" };
+            return new DeviceGroup { Name = device.Name, Address = device.Address, Letter = device.Earbuds ? "F" : "K",
+                Audio = device.Audio, ComputerConnected = linked, Values = names.Select(name => new DeviceValue { Name = name,
+                    ConnectionKnown = linked == false, Status = status }).ToArray() };
+        }
+        internal static DeviceValue[] ComposeEarbuds(HuaweiBatteryResult sample)
+        {
+            DeviceValue Ear(string name, bool? reported, int? percent)
+            {
+                bool live = sample.Connected && reported == true;
+                return new DeviceValue { Name = name, Connected = live,
+                    ConnectionKnown = sample.Connected ? reported.HasValue : sample.ConnectionKnown,
+                    Percent = live ? percent : null, ObservedUtc = live && percent.HasValue ? sample.ObservedUtc : null,
+                    Source = "Huawei RFCOMM", Status = sample.Status };
+            }
+            return new[] {
+                Ear("左耳", sample.LeftAvailable, sample.Left), Ear("右耳", sample.RightAvailable, sample.Right),
+                new DeviceValue { Name = "充电盒", Connected = sample.Connected, ConnectionKnown = sample.Connected || sample.ConnectionKnown,
+                    Percent = sample.Connected ? sample.Case : null,
+                    ObservedUtc = sample.Connected && sample.Case.HasValue ? sample.ObservedUtc : null,
+                    Source = "Huawei RFCOMM · 设备最近报告值", Status = sample.Status }
             };
         }
         public static Snapshot Failure(Settings settings, string error)
         {
-            return new Snapshot { CheckedUtc=DateTime.UtcNow,EarbudAddress=settings.EarbudAddress,KeyboardAddress=settings.KeyboardAddress,
-                Values=new[] { "左耳", "右耳", "充电盒", "K380 键盘" }.Select(x=>new DeviceValue { Name=x,Status="本轮读取失败："+error,Source="未知" }).ToArray() };
+            return CommitRead(settings.Copy(), settings.Devices.Select(d => Unavailable(d, null, error)));
         }
     }
 }

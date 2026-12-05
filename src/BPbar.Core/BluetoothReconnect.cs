@@ -66,13 +66,13 @@ namespace BPbar
                 var endpoint=new BluetoothAddress { Family=32,Address=address };
                 var context=new StringBuilder(40);
                 int characters=context.Capacity;
-                if(WSAAddressToStringW(ref endpoint,Marshal.SizeOf(typeof(BluetoothAddress)),IntPtr.Zero,context,ref characters)!=0)
+                if(WSAAddressToStringW(ref endpoint,Marshal.SizeOf<BluetoothAddress>(),IntPtr.Zero,context,ref characters)!=0)
                     throw new SocketException(WSAGetLastError());
 
-                service=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Guid)));
+                service=Marshal.AllocHGlobal(Marshal.SizeOf<Guid>());
                 Marshal.StructureToPtr(new Guid("00001124-0000-1000-8000-00805F9B34FB"),service,false);
                 var query=new ServiceQuery {
-                    Size=Marshal.SizeOf(typeof(ServiceQuery)), ServiceClass=service,
+                    Size=Marshal.SizeOf<ServiceQuery>(), ServiceClass=service,
                     Namespace=bluetoothNamespace, Context=context.ToString()
                 };
                 IntPtr lookup;
@@ -125,118 +125,148 @@ namespace BPbar
 
     internal static class BluetoothAudioReconnect
     {
-        private const int AllContexts=23, Render=0, AllEndpointStates=15;
-        private static readonly Guid EnumeratorClass=new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
-        private static readonly Guid BtAudioPropertySet=new Guid("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D");
+        private const int AllContexts = 23, Render = 0, AllEndpointStates = 15;
+        private const int CoInitMultithreaded = 0;
+        private const int ChangedApartmentMode = unchecked((int)0x80010106);
+        private const ushort VariantClsid = 72;
+        private static readonly Guid EnumeratorClass = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        private static readonly Guid EnumeratorInterface = new("A95664D2-9614-4F35-A746-DE8DB63617E6");
+        private static readonly Guid TopologyInterface = new("2A07407E-6497-4A18-9787-32F79BD0D98F");
+        private static readonly Guid KsControlInterface = new("28F54685-06FD-11D2-B27A-00A0C9223196");
+        private static readonly Guid BtAudioPropertySet = new("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D");
+        private static readonly Guid ContainerPropertySet = new("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C");
 
-        public static void Request(string address,CancellationToken cancellation)
+        public static void Request(string address, CancellationToken cancellation)
         {
-            Guid target=BluetoothCatalog.FindContainer(address);
-            if(target==Guid.Empty) throw new InvalidOperationException("未找到耳机的设备容器");
-            var enumerator=(IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(EnumeratorClass));
-            IMMDeviceCollection endpoints=null;
+            Guid target = BluetoothCatalog.FindContainer(address);
+            if (target == Guid.Empty) throw new InvalidOperationException("未找到耳机的设备容器");
+
+            int initialized = CoInitializeEx(IntPtr.Zero, CoInitMultithreaded);
+            if (initialized != ChangedApartmentMode) CheckResult(initialized);
             try
             {
-                enumerator.EnumAudioEndpoints(Render,AllEndpointStates,out endpoints);
-                uint count;
-                endpoints.GetCount(out count);
-                var triedFilters=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                bool accepted=false;
-                for(uint i=0;i<count;i++)
+                CheckResult(CoCreateInstance(in EnumeratorClass, IntPtr.Zero, AllContexts, in EnumeratorInterface, out IntPtr enumeratorPointer));
+                using var enumerator = new ComReference(enumeratorPointer);
+                CheckResult(enumerator.Method<EnumAudioEndpoints>(3)(enumerator.Pointer, Render, AllEndpointStates, out IntPtr endpointsPointer));
+                using var endpoints = new ComReference(endpointsPointer);
+                CheckResult(endpoints.Method<GetCount>(3)(endpoints.Pointer, out uint count));
+                var triedFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                bool accepted = false;
+
+                for (uint i = 0; i < count; i++)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    IMMDevice endpoint=null;
                     try
                     {
-                        endpoints.Item(i,out endpoint);
-                        if(ReadContainer(endpoint)!=target) continue;
-                        accepted|=RequestEndpoint(enumerator,endpoint,triedFilters,cancellation);
+                        CheckResult(endpoints.Method<GetIndexedInterface>(4)(endpoints.Pointer, i, out IntPtr endpointPointer));
+                        using var endpoint = new ComReference(endpointPointer);
+                        if (ReadContainer(endpoint) != target) continue;
+                        accepted |= RequestEndpoint(enumerator, endpoint, triedFilters, cancellation);
                     }
-                    catch(COMException e) { Files.Log("audio reconnect endpoint: "+e.ErrorCode.ToString("X8")); }
-                    finally { Release(endpoint); }
+                    catch (COMException e) { Files.Log("audio reconnect endpoint: " + e.ErrorCode.ToString("X8")); }
                 }
-                if(!accepted) throw new InvalidOperationException("Windows 未接受耳机的音频重连请求");
+                if (!accepted) throw new InvalidOperationException("Windows 未接受耳机的音频重连请求");
             }
-            finally { Release(endpoints); Release(enumerator); }
+            finally
+            {
+                if (initialized >= 0) CoUninitialize();
+            }
         }
 
-        private static Guid ReadContainer(IMMDevice endpoint)
+        private static Guid ReadContainer(ComReference endpoint)
         {
-            IPropertyStore properties;
-            endpoint.OpenPropertyStore(0,out properties);
+            CheckResult(endpoint.Method<OpenPropertyStore>(4)(endpoint.Pointer, 0, out IntPtr propertiesPointer));
+            using var properties = new ComReference(propertiesPointer);
+            var key = new PropertyKey { Format = ContainerPropertySet, Id = 2 };
+            CheckResult(properties.Method<GetPropertyValue>(5)(properties.Pointer, in key, out PropertyValue value));
             try
             {
-                var key=new PropertyKey { Format=new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), Id=2 };
-                PropertyValue value;
-                properties.GetValue(ref key,out value);
-                try { return value.Type==72 && value.Pointer!=IntPtr.Zero ? (Guid)Marshal.PtrToStructure(value.Pointer,typeof(Guid)) : Guid.Empty; }
-                finally { PropVariantClear(ref value); }
+                return value.Type == VariantClsid && value.Pointer != IntPtr.Zero
+                    ? Marshal.PtrToStructure<Guid>(value.Pointer)
+                    : Guid.Empty;
             }
-            finally { Release(properties); }
+            finally { PropVariantClear(ref value); }
         }
 
-        private static bool RequestEndpoint(IMMDeviceEnumerator enumerator,IMMDevice endpoint,HashSet<string> triedFilters,CancellationToken cancellation)
+        private static bool RequestEndpoint(ComReference enumerator, ComReference endpoint, HashSet<string> triedFilters, CancellationToken cancellation)
         {
-            Guid iid=typeof(IDeviceTopology).GUID;
-            object activated;
-            endpoint.Activate(ref iid,AllContexts,IntPtr.Zero,out activated);
-            try
+            using var topology = Activate(endpoint, in TopologyInterface);
+            CheckResult(topology.Method<GetCount>(3)(topology.Pointer, out uint count));
+            bool accepted = false;
+
+            for (uint i = 0; i < count; i++)
             {
-                var topology=(IDeviceTopology)activated;
-                uint count;
-                topology.GetConnectorCount(out count);
-                bool accepted=false;
-                for(uint i=0;i<count;i++)
+                cancellation.ThrowIfCancellationRequested();
+                try
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    IConnector connector=null;
-                    try
-                    {
-                        topology.GetConnector(i,out connector);
-                        string filterId;
-                        connector.GetDeviceIdConnectedTo(out filterId);
-                        if(!IsBluetoothAudioFilter(filterId) || !triedFilters.Add(filterId)) continue;
-                        accepted|=RequestFilter(enumerator,filterId);
-                    }
-                    catch(COMException e) { Files.Log("audio reconnect filter: "+e.ErrorCode.ToString("X8")); }
-                    finally { Release(connector); }
+                    CheckResult(topology.Method<GetIndexedInterface>(4)(topology.Pointer, i, out IntPtr connectorPointer));
+                    using var connector = new ComReference(connectorPointer);
+                    string filterId = ReadConnectedDeviceId(connector);
+                    if (!IsBluetoothAudioFilter(filterId) || !triedFilters.Add(filterId)) continue;
+                    accepted |= RequestFilter(enumerator, filterId);
                 }
-                return accepted;
+                catch (COMException e) { Files.Log("audio reconnect filter: " + e.ErrorCode.ToString("X8")); }
             }
-            finally { Release(activated); }
+            return accepted;
+        }
+
+        private static string ReadConnectedDeviceId(ComReference connector)
+        {
+            CheckResult(connector.Method<GetDeviceIdConnectedTo>(10)(connector.Pointer, out IntPtr id));
+            try { return Marshal.PtrToStringUni(id); }
+            finally { Marshal.FreeCoTaskMem(id); }
         }
 
         private static bool IsBluetoothAudioFilter(string id)
         {
-            return id!=null && (id.StartsWith(@"{2}.\\?\bthenum#",StringComparison.OrdinalIgnoreCase)
-                || id.StartsWith(@"{2}.\\?\bthhfenum#",StringComparison.OrdinalIgnoreCase));
+            return id != null && (id.StartsWith(@"{2}.\\?\bthenum#", StringComparison.OrdinalIgnoreCase)
+                || id.StartsWith(@"{2}.\\?\bthhfenum#", StringComparison.OrdinalIgnoreCase));
         }
 
-        private static bool RequestFilter(IMMDeviceEnumerator enumerator,string filterId)
+        private static bool RequestFilter(ComReference enumerator, string filterId)
         {
-            IMMDevice filter;
-            enumerator.GetDevice(filterId,out filter);
-            try
-            {
-                Guid iid=typeof(IKsControl).GUID;
-                object activated;
-                filter.Activate(ref iid,AllContexts,IntPtr.Zero,out activated);
-                try
-                {
-                    const uint oneShotReconnect=0, propertyGet=1;
-                    var property=new KsProperty { Set=BtAudioPropertySet,Id=oneShotReconnect,Flags=propertyGet };
-                    uint returned;
-                    int result=((IKsControl)activated).KsProperty(ref property,Marshal.SizeOf(typeof(KsProperty)),IntPtr.Zero,0,out returned);
-                    if(result<0) Files.Log("audio reconnect request: "+result.ToString("X8"));
-                    return result>=0;
-                }
-                finally { Release(activated); }
-            }
-            finally { Release(filter); }
+            CheckResult(enumerator.Method<GetDevice>(5)(enumerator.Pointer, filterId, out IntPtr filterPointer));
+            using var filter = new ComReference(filterPointer);
+            using var control = Activate(filter, in KsControlInterface);
+            const uint oneShotReconnect = 0, propertyGet = 1;
+            var property = new KsProperty { Set = BtAudioPropertySet, Id = oneShotReconnect, Flags = propertyGet };
+            int result = control.Method<SetKsProperty>(3)(control.Pointer, in property, (uint)Marshal.SizeOf<KsProperty>(), IntPtr.Zero, 0, out _);
+            if (result < 0) Files.Log("audio reconnect request: " + result.ToString("X8"));
+            return result >= 0;
         }
 
-        private static void Release(object value)
-        { if(value!=null) Marshal.ReleaseComObject(value); }
+        private static ComReference Activate(ComReference device, in Guid interfaceId)
+        {
+            CheckResult(device.Method<ActivateDevice>(3)(device.Pointer, in interfaceId, AllContexts, IntPtr.Zero, out IntPtr result));
+            return new ComReference(result);
+        }
+
+        private static void CheckResult(int result)
+        {
+            if (result < 0) Marshal.ThrowExceptionForHR(result);
+        }
+
+        // These slots follow mmdeviceapi.h, propsys.h and devicetopology.h. Each
+        // call uses a concrete delegate so both the JIT and Native AOT can marshal it.
+        private sealed class ComReference : IDisposable
+        {
+            public IntPtr Pointer { get; private set; }
+
+            public ComReference(IntPtr pointer) => Pointer = pointer;
+
+            public T Method<T>(int slot) where T : Delegate
+            {
+                IntPtr table = Marshal.ReadIntPtr(Pointer);
+                return Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(table, IntPtr.Size * slot));
+            }
+
+            public void Dispose()
+            {
+                if (Pointer == IntPtr.Zero) return;
+                Method<Release>(2)(Pointer);
+                Pointer = IntPtr.Zero;
+            }
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct PropertyKey { public Guid Format; public uint Id; }
@@ -251,62 +281,34 @@ namespace BPbar
         [StructLayout(LayoutKind.Sequential)]
         private struct KsProperty { public Guid Set; public uint Id, Flags; }
 
-        [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PropertyValue value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate uint Release(IntPtr self);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int EnumAudioEndpoints(IntPtr self, int flow, int stateMask, out IntPtr endpoints);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int GetCount(IntPtr self, out uint count);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int GetIndexedInterface(IntPtr self, uint index, out IntPtr result);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int OpenPropertyStore(IntPtr self, uint mode, out IntPtr store);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int GetPropertyValue(IntPtr self, in PropertyKey key, out PropertyValue value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ActivateDevice(IntPtr self, in Guid interfaceId, int context, IntPtr parameters, out IntPtr result);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int GetDeviceIdConnectedTo(IntPtr self, out IntPtr id);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet=CharSet.Unicode)]
+        private delegate int GetDevice(IntPtr self, string id, out IntPtr result);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int SetKsProperty(IntPtr self, in KsProperty property, uint propertyLength, IntPtr data, uint dataLength, out uint bytesReturned);
 
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDeviceEnumerator
-        {
-            void EnumAudioEndpoints(int flow,int stateMask,out IMMDeviceCollection endpoints);
-            void GetDefaultAudioEndpoint(int flow,int role,out IMMDevice endpoint);
-            void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id,out IMMDevice endpoint);
-        }
-
-        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDeviceCollection
-        {
-            void GetCount(out uint count);
-            void Item(uint index,out IMMDevice endpoint);
-        }
-
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IMMDevice
-        {
-            void Activate(ref Guid iid,int context,IntPtr parameters,[MarshalAs(UnmanagedType.IUnknown)] out object result);
-            void OpenPropertyStore(int mode,out IPropertyStore store);
-        }
-
-        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IPropertyStore
-        {
-            void GetCount(out uint count);
-            void GetAt(uint index,out PropertyKey key);
-            void GetValue(ref PropertyKey key,out PropertyValue value);
-        }
-
-        [ComImport, Guid("2A07407E-6497-4A18-9787-32F79BD0D98F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IDeviceTopology
-        {
-            void GetConnectorCount(out uint count);
-            void GetConnector(uint index,out IConnector connector);
-        }
-
-        [ComImport, Guid("9C2C4058-23F5-41DE-877A-DF3AF236A09E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IConnector
-        {
-            void GetType(out int type);
-            void GetDataFlow(out int flow);
-            void ConnectTo(IConnector connector);
-            void Disconnect();
-            void IsConnected([MarshalAs(UnmanagedType.Bool)] out bool connected);
-            void GetConnectedTo(out IConnector connector);
-            void GetConnectorIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
-            void GetDeviceIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
-        }
-
-        [ComImport, Guid("28F54685-06FD-11D2-B27A-00A0C9223196"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IKsControl
-        {
-            [PreserveSig] int KsProperty(ref KsProperty property,int propertyLength,IntPtr data,int dataLength,out uint bytesReturned);
-        }
+        [DllImport("ole32.dll", ExactSpelling=true)]
+        private static extern int CoInitializeEx(IntPtr reserved, int mode);
+        [DllImport("ole32.dll", ExactSpelling=true)]
+        private static extern void CoUninitialize();
+        [DllImport("ole32.dll", ExactSpelling=true)]
+        private static extern int CoCreateInstance(in Guid classId, IntPtr outer, int context, in Guid interfaceId, out IntPtr result);
+        [DllImport("ole32.dll", ExactSpelling=true)]
+        private static extern int PropVariantClear(ref PropertyValue value);
     }
 }

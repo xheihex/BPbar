@@ -22,6 +22,12 @@ internal static class CoreTests
         }};
     }
 
+    private static Snapshot EarbudSample(HuaweiBatteryResult sample)
+    {
+        var group = new DeviceGroup { Address = "001122334455", Name = "测试耳机", Letter = "F", Audio = true,
+            ComputerConnected = sample.Connected, Values = Reader.ComposeEarbuds(sample) };
+        return new Snapshot { Devices = new[] { group }, Values = group.Values };
+    }
     private static void CheckConnectionRead()
     {
         int count=0;
@@ -55,6 +61,7 @@ internal static class CoreTests
     {
         var current = new Settings
         {
+            PollSeconds = 60,
             EarbudAddress = "AABBCCDDEEFF",
             KeyboardAddress = "001122334455",
             RemovedDeviceAddresses = new[] { "001122334455" }
@@ -126,6 +133,158 @@ internal static class CoreTests
             "removing a device clears its pending failure");
     }
 
+    private static void CheckDeviceHistory()
+    {
+        string directory = Path.Combine(Files.AppDir, "history-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(directory, "settings.json");
+        try
+        {
+            Parallel.For(0, 6, _ => JsonFiles.ReadSettings(path));
+            var initial = JsonFiles.ReadSettings(path);
+            Check(File.ReadAllText(path) == "{}" && !initial.SeparateIcons && !initial.HideDisconnected &&
+                initial.PollSeconds == 120 && initial.Theme == "System" && initial.Devices.Length == 0,
+                "concurrent first launches create one empty JSON object with the required defaults");
+            var legacy = JsonFiles.ParseSettings("{\"EarbudAddress\":\"001122334455\",\"Theme\":\"Dark\",\"PollSeconds\":48,\"SeparateIcons\":true}");
+            Check(legacy.SeparateIcons && legacy.PollSeconds == 48 && legacy.Theme == "Dark" && legacy.Devices.Length == 0,
+                "legacy preferences load without admitting an address that has never supplied a reading");
+
+            string migratedPath = Path.Combine(directory, "user.json");
+            string legacyPath = Path.Combine(directory, "portable.json");
+            File.WriteAllText(legacyPath, "{\"Theme\":\"Light\",\"PollSeconds\":54}");
+            Check(JsonFiles.ReadSettings(migratedPath, legacyPath).PollSeconds == 54 &&
+                File.ReadAllText(migratedPath) == File.ReadAllText(legacyPath),
+                "first launch copies a valid adjacent portable configuration and preserves its original");
+            File.WriteAllText(legacyPath, "{\"PollSeconds\":61}");
+            Check(JsonFiles.ReadSettings(migratedPath, legacyPath).PollSeconds == 54,
+                "an existing user configuration takes precedence over later changes beside the executable");
+            File.WriteAllText(migratedPath, "{truncated");
+            Parallel.For(0, 4, _ => JsonFiles.ReadSettings(migratedPath, legacyPath));
+            var backup = Directory.GetFiles(directory, "user.json.corrupt-*.bak").Single();
+            Check(File.ReadAllText(backup) == "{truncated" && File.ReadAllText(migratedPath) == "{}" &&
+                File.ReadAllText(legacyPath).Contains("61"),
+                "malformed user settings are backed up once during concurrent recovery and reset to defaults");
+            File.Delete(backup);
+            File.Delete(migratedPath);
+            File.Delete(legacyPath);
+
+            const string first = "001122334455", second = "AABBCCDDEEFF";
+            bool online = true, rejectWrite = false;
+            bool? linkOnDelete = false;
+            int? percent = null;
+            int writes = 0;
+            var catalog = new CatalogDevice { Name = "Office Mouse", Address = first };
+            var secondDevice = new KnownDevice { Name = "第二台鼠标", Address = second };
+            using var done = new AutoResetEvent(false);
+            using var monitor = new BatteryMonitor(initial, prefs =>
+            {
+                writes++;
+                if (rejectWrite) throw new IOException("disk full");
+                JsonFiles.SaveSettings(path, prefs);
+            }, _ => { }, () => { catalog.Connected = online; return new[] { catalog }; },
+                (poll, _, retries) =>
+                {
+                    var sample = new DeviceGroup { Name = catalog.Name, Letter = "K", Address = first, ComputerConnected = online,
+                        Values = new[] { new DeviceValue { Name = "电量", Percent = percent, Connected = online } } };
+                    var extra = Reader.Unavailable(secondDevice, true, "读取成功");
+                    extra.Values[0] = new DeviceValue { Name = "电量", Percent = 87, Connected = true };
+                    return Task.FromResult(Reader.CommitRead(poll, new[] { sample, extra }));
+                }, _ => linkOnDelete);
+            monitor.RefreshCompleted += _ => done.Set();
+            void Refresh()
+            {
+                monitor.Refresh();
+                if (!done.WaitOne(5000)) throw new Exception("Timed out waiting for the sample");
+            }
+
+            Refresh();
+            Check(monitor.Settings.Devices.Length == 1 && monitor.Settings.Devices[0].Address == second,
+                "an online generic device without a battery reading does not enter history");
+            percent = 0;
+            rejectWrite = true;
+            Refresh();
+            Check(JsonFiles.ReadSettings(path).Devices.Length == 1 && monitor.Settings.Devices.Length == 2,
+                "a failed automatic history write keeps the new reading in memory");
+            rejectWrite = false;
+            Refresh();
+            int writesAfterAdmission = writes;
+            Refresh();
+            Check(JsonFiles.ReadSettings(path).Devices.Length == 2 && writesAfterAdmission == writes &&
+                monitor.Snapshot.Devices.Single(g => g.Address == first).TrayPercent == 0,
+                "0% admits a device, pending persistence retries once, unchanged reads leave the configuration alone");
+            var updated = new Settings { Theme = "Dark", PollSeconds = 230 };
+            Check(monitor.ApplySettings(updated) == null && JsonFiles.ReadSettings(path).Devices.Length == 2,
+                "applying preferences from a stale editor retains both new devices");
+            var diagnostic = JsonFiles.ReadSettings(path);
+            Reader.CommitRead(diagnostic, Array.Empty<DeviceGroup>());
+            online = false;
+            catalog.Name = "";
+            Refresh();
+            var offline = monitor.Snapshot.Devices.Single(g => g.Address == first);
+            Check(offline.Name == "Office Mouse" && offline.CanRemove && offline.TrayPercent == null,
+                "an offline card keeps its Windows admission name and excludes its stale percentage");
+            linkOnDelete = null;
+            Check(!monitor.RemoveDevice(offline, out _), "an unknown Windows link cannot authorize removal");
+            if (!done.WaitOne(5000)) throw new Exception("Timed out rechecking connection");
+            linkOnDelete = false;
+            Check(monitor.RemoveDevice(offline, out _) && monitor.Snapshot.Devices.Length == 1,
+                "confirmed removal clears the device from the live snapshot");
+            var restored = JsonFiles.ReadSettings(path);
+            Check(restored.Devices.Single().Address == second && restored.PollSeconds == 230 && restored.Theme == "Dark",
+                "reloading after removal retains the other device and preferences");
+            online = true;
+            percent = null;
+            catalog.Name = "重新命名的鼠标";
+            Refresh();
+            Check(monitor.Settings.Devices.Length == 1, "a new connection alone cannot restore a deleted device");
+            percent = 100;
+            Refresh();
+            Check(monitor.Settings.Devices.Length == 2 && monitor.Snapshot.Devices.Single(g => g.Address == first).Name == catalog.Name,
+                "a fresh valid reading re-admits the removed address with its current Windows name");
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (Directory.Exists(directory)) Directory.Delete(directory);
+        }
+    }
+
+    private static void CheckStaleConnection()
+    {
+        const string address = "010203040506";
+        var catalog = new CatalogDevice { Address = address, Name = "未预置的耳机", Connected = true };
+        var sampling = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0, writes = 0;
+        using var done = new AutoResetEvent(false);
+        using var monitor = new BatteryMonitor(new Settings(), _ => Interlocked.Increment(ref writes), _ => { },
+            () => new[] { new CatalogDevice { Address = address, Name = catalog.Name, Connected = catalog.Connected } },
+            async (prefs, devices, retries) =>
+            {
+                bool onlineAtStart = devices[0].Connected;
+                if (Interlocked.Increment(ref reads) == 1)
+                {
+                    sampling.SetResult(retries[address]);
+                    await release.Task;
+                }
+                return Reader.CommitRead(prefs, new[] { new DeviceGroup { Address = address, Name = catalog.Name,
+                    Letter = "K", ComputerConnected = onlineAtStart,
+                    Values = new[] { new DeviceValue { Name = "电量", Connected = onlineAtStart, Percent = 36 } } } });
+            });
+        monitor.RefreshCompleted += pending => { if (!pending) done.Set(); };
+        monitor.Start();
+        var token = sampling.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        catalog.Connected = false;
+        monitor.CheckConnections();
+        Check(token.WaitHandle.WaitOne(5000), "passive disconnection cancels the active device's bounded query");
+        release.SetResult();
+        Check(done.WaitOne(5000) && monitor.Settings.Devices.Length == 0 && writes == 0 && reads == 2,
+            "a late valid result from a disconnected generation cannot enter history or skip the queued refresh");
+        catalog.Connected = true;
+        monitor.CheckConnections();
+        Check(done.WaitOne(5000) && monitor.Settings.Devices.Single().Address == address && writes == 1,
+            "passive discovery of the next connection admits the device after its own fresh result");
+    }
+
     public static int Main()
     {
         try
@@ -146,21 +305,23 @@ internal static class CoreTests
             settings.HideDisconnected=false;
             Check(DisplayModel.VisibleGroups(snapshot,settings).Length==2,"gray mode retains disconnected device");
             settings.HideDisconnected=true;
-            Check(DisplayModel.VisibleGroups(null,settings).Length==2,"first reading keeps pending devices visible");
+            Check(DisplayModel.VisibleGroups(null,settings).Length==0,"first reading with no history has no placeholder cards");
             Check(DisplayModel.OverallPercent(Sample(null,null,null,null,false,false))==null,"all offline gives unknown instead of zero");
             Check(DisplayModel.Minimum(new int?[] { null,-1,101 })==null,"invalid and unavailable values ignored");
-            var rightOnly=Reader.Compose(new Settings(),new CatalogDevice[0],new HuaweiBatteryResult { Connected=true,LeftAvailable=false,RightAvailable=true,Right=81,Case=100,ObservedUtc=DateTime.UtcNow },null);
+            var rightOnly=EarbudSample(new HuaweiBatteryResult { Connected=true,LeftAvailable=false,RightAvailable=true,Right=81,Case=100,ObservedUtc=DateTime.UtcNow });
             Check(!rightOnly.Values[0].Connected && rightOnly.Values[1].Connected && rightOnly.Values[0].Percent==null,"reader projects each ear independently from the shared Bluetooth link");
             Check(DisplayModel.OverallPercent(rightOnly)==81 && DisplayModel.Groups(rightOnly)[0].ConnectionText=="已连接","a right-only connection keeps the group online without counting the disconnected ear");
-            var leftOnly=Reader.Compose(new Settings(),new CatalogDevice[0],new HuaweiBatteryResult { Connected=true,LeftAvailable=true,RightAvailable=false,Left=75,Case=100 },null);
+            var leftOnly=EarbudSample(new HuaweiBatteryResult { Connected=true,LeftAvailable=true,RightAvailable=false,Left=75,Case=100 });
             Check(DisplayModel.OverallPercent(leftOnly)==75 && !leftOnly.Values[1].Connected,"left-only minimum ignores disconnected right ear");
             rightOnly.Values[0].Percent=1;
             Check(DisplayModel.OverallPercent(rightOnly)==81,"stale low value on a disconnected ear cannot lower either tray mode");
-            var onlyCase=Reader.Compose(new Settings(),new CatalogDevice[0],new HuaweiBatteryResult { Connected=true,LeftAvailable=false,RightAvailable=false,Case=100 },null);
-            Check(!DisplayModel.Groups(onlyCase)[0].Connected && DisplayModel.VisibleGroups(onlyCase,new Settings { HideDisconnected=true }).Length==0,"case observation cannot keep an offline pair visible in hide mode");
-            var unknown=Reader.Compose(new Settings(),new CatalogDevice[0],new HuaweiBatteryResult { Connected=true,Aggregate=60 },null);
+            var onlyCase=EarbudSample(new HuaweiBatteryResult { Connected=true,LeftAvailable=false,RightAvailable=false,Case=100 });
+            Check(!DisplayModel.Groups(onlyCase)[0].Connected && DisplayModel.VisibleGroups(onlyCase,new Settings { HideDisconnected=true, Devices=new[] { new KnownDevice { Address="001122334455", Name="测试耳机", Earbuds=true } } }).Length==0,"case observation cannot keep an offline pair visible in hide mode");
+            var unknown=EarbudSample(new HuaweiBatteryResult { Connected=true,Aggregate=60 });
             Check(!unknown.Values[0].ConnectionKnown && DisplayModel.Groups(unknown)[0].ConnectionText=="已连接" && DisplayModel.OverallPercent(unknown)==null,"the computer link remains connected even when individual readings are unknown");
             CheckPreferences();
+            CheckDeviceHistory();
+            CheckStaleConnection();
             CheckReconnectFeedback();
             Console.WriteLine("All " + assertions + " core assertions passed.");
             return 0;

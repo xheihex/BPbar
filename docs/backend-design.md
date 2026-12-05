@@ -1,67 +1,53 @@
 # BPbar 后端设计与实现
 
-`src/BPbar.Core/` 负责 Windows 蓝牙设备枚举、电量读取、刷新与重连协调，以及面板和托盘共用的显示模型。共用 C# 源码直接编译进 WinUI 桌面程序和独立核心测试项目，产品中的前后端在同一进程内调用。[WinUI 项目](../src/BPbar.WinUI/BPbar.WinUI.csproj) · [核心测试项目](../tests/CoreTests.csproj)
+MewUI 和 WinUI 将同一份 C# 监控代码编译进各自的 Windows 程序。后端只交付设备身份、读数、用户偏好和重连状态。界面可以在蓝牙查询尚未结束时显示现有快照，设置窗口和托盘始终订阅同一个监控会话。[软件需求](requirements.md) · [MewUI 试验设计](ui-design/mewui-design.md) · [前端设计](frontend-design.md)
 
-[软件需求](requirements.md) · [前端设计与实现](frontend-design.md) · [迭代历史](history/README.md)
+## 从设备发现到入列
 
-## 模块职责
+1. 常驻程序启动时读取用户配置并执行首次刷新。连接检查定时器每两秒枚举 Windows 已知经典蓝牙设备，枚举参数关闭射频搜寻。监控器比较两次已连接地址集合，新增地址安排限次读取，消失地址取消该地址的待执行或进行中的限次读取，并安排刷新。用户手动刷新和定时刷新走同一条路径。[设备枚举](../src/BPbar.Core/BluetoothCatalog.cs) · [刷新协调](../src/BPbar.Core/BatteryMonitor.cs)
+2. 读取层为每个连接到本机的地址选择读数来源。普通设备先按 Windows 设备容器读取系统电量属性。HID++ 回退通过容器、VID、PID 和厂商 HID 集合筛选已适配的 Logitech 设备。FreeClip 的多分项来自既有 Huawei 只读 RFCOMM 查询。设备名称和旧地址仅用于识别对应的专用协议。可读的其他型号经通用属性通道入列。[设备读取](../src/BPbar.Core/Reader.cs) · [Windows 属性与 HID++](../src/BPbar.Core/KeyboardBatteryReader.cs) · [RFCOMM 与协议解码](../src/BPbar.Core/RfcommBatteryReader.cs)
+3. 一个新的电脑连接最多读取三次，第二、三次分别等待 2、4 秒。已取得所需数据、设备明确报告功能不可用、链路断开或取消时提前结束。RFCOMM 常规失败按 2、4、8、10 分钟退避。所有设备本轮 I/O 完成后再复查电脑链路，避免较慢的并行读取把离线设备的旧结果带入列表。[限次读取](../src/BPbar.Core/ConnectionBatteryRead.cs)
+4. 首个有效的 0–100% 读数、确认的电脑连接和 Windows 显示名称共同建立历史。地址是身份键，两个同名设备可分别入列。历史持有入列时的名称、单电量或分耳结构、音频类型及最近的盒电量。已有设备缺失读数仍保留记录。删除后需重新满足入列条件，再采用当时的 Windows 名称。[历史提交](../src/BPbar.Core/Reader.cs) · [数据结构](../src/BPbar.Core/Snapshot.cs)
 
-| 模块 | 职责 |
+当前枚举范围由 Windows 经典蓝牙 API 决定。仅通过 Bluetooth Low Energy 广播、GATT Battery Service 或其他厂商私有协议提供电量的设备，仍需要相应的枚举和读取适配。Windows 设备属性可能是系统缓存，不能据此推断分耳实时在线。[Microsoft 的设备枚举说明](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothfindfirstdevice)
+
+对 BLE-only 设备，后续可验证 Windows 已配对的 AssociationEndpoint 是否同时提供稳定设备身份、匹配的 PnP 容器与明确为真的 `System.Devices.Aep.IsConnected`，再按容器读取 Windows 已有电量属性，并在提交前复查同一端点的链路。验证样例应覆盖同名、双模、断开后系统保留旧电量，以及重新连接的设备。PnP 节点在场、已配对和广播可连接均不能单独证明本机连接。本次只读检查了本机 14 个蓝牙类 PnP 节点，其中没有 BTHLE 外设节点可做实机对照。[Windows 设备属性](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/device-information-properties) · [已配对 BLE 枚举选择器](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.getdeviceselectorfrompairingstate)
+
+## 设备、读数与显示
+
+| 数据 | 所属层及含义 |
 | --- | --- |
-| [BluetoothCatalog](../src/BPbar.Core/BluetoothCatalog.cs) · [Reader](../src/BPbar.Core/Reader.cs) | 枚举 Windows 已知设备，匹配支持的型号，并行读取耳机和键盘并合并成快照。 |
-| [RfcommBatteryReader](../src/BPbar.Core/RfcommBatteryReader.cs) · [KeyboardBatteryReader](../src/BPbar.Core/KeyboardBatteryReader.cs) | 实现 FreeClip 的 RFCOMM 电量查询与解码，以及 K380 的 Windows 电量属性与 HID++ 查询。 |
-| [BatteryMonitor](../src/BPbar.Core/BatteryMonitor.cs) · [ConnectionBatteryRead](../src/BPbar.Core/ConnectionBatteryRead.cs) | 维护监控会话、刷新状态和设备缓存，协调被动连接检查与限次读取。 |
-| [BluetoothReconnect](../src/BPbar.Core/BluetoothReconnect.cs) · [ReconnectFeedback](../src/BPbar.Core/ReconnectFeedback.cs) | 按设备发起手动重连，判定链路恢复，维护重连进度和失败提示的有效期。 |
-| [Settings](../src/BPbar.Core/Settings.cs) · [Snapshot](../src/BPbar.Core/Snapshot.cs) · [DisplayModel](../src/BPbar.Core/DisplayModel.cs) | 定义配置和快照类型，提供设备分组、可见性、读数格式及托盘电量。 |
-| [Files](../src/BPbar.Core/Files.cs) | 根据启动的 EXE 定位配置与运行记录，并写入滚动日志。 |
+| `Settings.Devices[]` | 已入列设备的持久化历史。新配置为空。移动 EXE 后继续使用同一用户的历史。 |
+| `Snapshot.Devices[]` | 本次已入列设备的显示顺序和当前状态。`Snapshot.Values[]` 同时提供平铺的诊断读数。旧四列快照有专用读取适配。 |
+| `DeviceGroup.ComputerConnected` | 电脑链路为已连接、已断开或未知。开始刷新前从历史生成占位卡时标记未知。 |
+| `DeviceValue` | 对应一个分项。仅连接已确认并且百分比有效时展示数值。耳机左右耳独立判定；充电盒在整机在线且本轮未上报时可沿用最近的有效盒读数。 |
+| `TrayPercent` | 单电量设备取其有效读数；分耳设备只取在线左右耳有效值的最低值。托盘跨组再取最低值。全部缺失时返回 `null`。 |
+| `ReconnectFeedback` | 按地址保存进行中、已连接或失败反馈。每次失败只分配给一次真实打开，后续同屏刷新持续可读。 |
+
+首次刷新完成前按已保存历史建立占位卡。无历史时没有设备卡片。隐藏断联设备只改变投影，切回变灰立即重新显示。分耳状态未知的已入列设备保持可见，缺失分项展示「未连接」。只有可见的离线卡片允许删除，执行时再次取 Windows 连接状态；返回未知或已连接均取消删除并补刷。清除历史和重连反馈的操作只修改本地数据。[显示模型](../src/BPbar.Core/DisplayModel.cs) · [重连反馈](../src/BPbar.Core/ReconnectFeedback.cs)
 
 ## 与前端对接
 
-[TrayApplication](../src/BPbar.WinUI/Desktop/TrayApplication.cs) 是常驻模式的调用方。[前端对接说明](frontend-design.md#与后端对接)描述控件、定时器与这些方法的对应关系。
+| 宿主动作 | 调用及结果 |
+| --- | --- |
+| 创建监控会话 | 在具有 UI 同步上下文的线程上读取 `JsonFiles.ReadSettings()`，创建 `BatteryMonitor(settings, JsonFiles.SaveSettings, JsonFiles.SaveSnapshot)`。先订阅事件，再调用 `Start()`。 |
+| 刷新与连接检查 | 面板、菜单和定时器调用 `Refresh()`；另一个定时器调用 `CheckConnections()`。I/O 在线程池执行，返回 UI 线程后才提交并通知视图。刷新期间合并连接变化为一次续读，丢弃跨越连接代次的过期结果。 |
+| 更新前端 | `RefreshStarted` 时暂缓常规轮询。`RefreshCompleted(pending)` 后显示 `DisplayModel.VisibleGroups(monitor.Snapshot, monitor.Settings)`，在 `pending == false` 时恢复轮询。每次更新按地址关联卡片和重连按钮。 |
+| 提交偏好 | 复制 `Settings`，修改偏好后调用 `ApplySettings(next)`。会话在提交前接回最新设备历史。相同偏好跳过写入，失败时返回可显示的错误信息。登录启动项单独由宿主写入当前用户注册表。 |
+| 重连或删除 | 调用 `ReconnectDevice(group)` 或 `RemoveDevice(group, out error)`。音频设备根据 Windows 容器查找音频终结点发起重连；其他设备复用 HID 服务发现路径，其成功与实际设备和 Windows 驱动支持有关。重连成功需要连续在线样本并触发刷新。 |
+| 准备首帧及显隐 | 准备面板时用 `GetReconnectDisplayStatus(address, true)` 读取待显示反馈。真正显示后调用 `SetReconnectPanelVisible(true)`；收起时传 `false`。 |
+| 退出 | 停止宿主定时器，调用 `Dispose()` 取消设备限次读取及进行中的重连，忽略随后返回的读数。 |
 
-| 场景 | 前端调用 | 后端返回或通知 |
-| --- | --- | --- |
-| 启动、退出 | 启动时读取 `Settings` 并调用 `Normalize()`，将该对象和 `Action<Settings>`、`Action<Snapshot>` 保存回调传给 `new BatteryMonitor(...)`。订阅事件后调用 `Start()`，退出时调用 `Dispose()`。 | `Start()` 安排两台设备的首次读取并启动刷新。退出时取消重连和限次读取，正在返回的普通读取结果会被忽略。 |
-| 刷新与检查连接 | 面板、菜单及轮询定时器调用 `Refresh()`。前端另用每 2 秒的定时器调用 `CheckConnections()`，后端在确认连接变化时触发刷新。 | `RefreshStarted` 表示进入读取，`IsRefreshing` 为真。`RefreshCompleted(bool refreshPending)` 表示本轮结束，取消或丢弃结果时仍可能触发，并继续使用原快照。参数为真时由后端立即续读，前端延后恢复常规轮询。参数为假时由前端按设置恢复轮询。 |
-| 更新可见状态 | 从 `BatteryMonitor.Settings`、`Snapshot`、`IsRefreshing` 读取已提交状态。`DisplayModel` 为面板与托盘提供设备分组、有效性和汇总规则。 | 首次结果产生前 `Snapshot` 可为空。目标界面以 `HasLiveBattery` 和 `BatteryText` 取得每个分项的有效百分比或「未连接」。`IsRefreshing` 控制刷新入口。动画的起点、进度与面板可见性由前端处理。 |
-| 应用设置 | 前端从当前配置复制，填入变更后的偏好并调用 `ApplySettings(next)`。 | 返回 `null` 表示提交成功或偏好无变化，变更成功时替换 `Settings` 对象。保存失败返回错误文字，保留原配置。 |
-| 删除设备缓存 | 把待删除的可见 `DeviceGroup` 传给 `RemoveDevice(group, out error)`。 | 返回 `true` 后可重绘。返回 `false` 且有错误文字时由前端提示，`false` 加空错误表示本次未删除。 |
-| 手动重连 | 把选中的 `DeviceGroup` 传给 `ReconnectDevice(group)`。在 `ReconnectStatusChanged` 或刷新事件中，以地址调用 `GetReconnectDisplayStatus(address, preparingToShow)`。 | `Idle`、`Connecting`、`Failed` 和 `Connected` 是操作反馈，供前端控制按钮与一次性失败提示。确认重连后触发读取，分项电量仍以有效快照为准。设计中只保留有调用方的双参数监控器入口。 |
-| 面板生命周期 | `PanelDisplayState.Visible` 时调用 `SetReconnectPanelVisible(true)`，其余状态传入 `false`。`Preparing` 阶段读反馈时传 `preparingToShow: true`。 | 只在实际进入可见状态时推进打开序号。隐藏预热或取消打开保留待显示的失败提示。 |
+MewUI 的 Win32 消息循环和 WinUI 的 DispatcherQueue 各自提供 UI 同步上下文。后端不持有窗口、控件或绘图对象。音频重连复用便携分支的显式 COM 接口与引用释放代码，适用于 Native AOT。[MewUI 宿主](../src/BPbar.MewUI/DesktopHost.cs) · [WinUI 宿主](../src/BPbar.WinUI/Desktop/TrayApplication.cs) · [重连接口](../src/BPbar.Core/BluetoothReconnect.cs)
 
-WinUI 在拥有 `DispatcherQueueSynchronizationContext` 的 UI 线程创建监控器、调用方法并接收通知。监控器通过 `Task.Run` 执行设备读取、连接状态轮询和重连，等待结束后回到调用方的同步上下文提交状态、执行保存回调并通知前端。刷新进行中会忽略重复的 `Refresh()` 调用。此时检测到连接变化或拿到重连结果，可标记为本轮结束后的续读。[WinUI 应用入口](../src/BPbar.WinUI/App.xaml.cs) · [监控会话实现](../src/BPbar.Core/BatteryMonitor.cs)
+## 配置、诊断与并发
 
-常驻模式由桌面宿主提供 `JsonFiles.SaveSettings` 和 `JsonFiles.SaveSnapshot`。后端负责决定保存时机与失败处理。修改偏好或删除缓存时，写入失败会保留原有状态并返回错误。普通刷新中，保存配置或快照失败各自写入日志，内存快照仍可用于更新界面。读取异常则生成带错误状态的快照。JSON 格式、配置位置及启动入口见[前端设计与实现](frontend-design.md)。
+`%LOCALAPPDATA%\BPbar\settings.json` 是两种前端共享的用户配置。首次启动查找 EXE 同目录的旧版 `settings.json`，解析成功后复制到用户目录并保留原件。已有用户配置始终优先。两个位置都无配置时创建完整的 `{}`。常驻和诊断使用同一个配置互斥量串行化初始化、恢复和写入。文件损坏时先在同目录备份为 `settings.json.corrupt-*.bak`，再恢复 `{}`。缺省为跟随系统、保留断联、汇总图标、120 秒。显式旧偏好继续生效，旧专用地址可用于选择协议。只有旧地址而无有效读数的设备仍需重新成功读取才能建档。[配置模型](../src/BPbar.Core/Settings.cs) · [位置](../src/BPbar.Core/Files.cs)
 
-诊断模式由 `DesktopEntry` 直接调用共用层。`--devices` 获取 `CatalogDevice[]`，`--snapshot` 读取独立的配置副本，调用 `Reader.Read(settings)` 生成单轮 `Snapshot`。`Reader` 可以在副本上补全设备地址。目标设计只输出诊断快照，避免并发诊断用旧副本覆盖常驻程序新保存的设置。当前宿主仍调用 `SaveSettings`，需要在诊断路径移除此调用。[诊断入口](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
+正常写入由单实例常驻会话负责。偏好变更和删除历史保存成功后才确认修改。首次取得有效电量或新的盒电量时，先更新显示，配置写入失败保留待写状态，下次刷新重试。同值刷新不重写配置。JSON 使用源生成元数据及同目录唯一临时文件，完整序列化后替换目标。快照日期保留可兼容旧版的格式。[JSON 读写](../src/BPbar.Core/JsonFiles.cs)
 
-## 设备读取与刷新
+`--devices` 只输出设备枚举。`--snapshot` 在独立的配置副本上单次采样，将读数写入 `latest.json`，不会将副本提交给常驻会话。诊断和常驻的快照文件采用完整替换，最后一次完成写入者提供当前诊断快照。设备地址、日志和原始快照只保留在本机。[MewUI 入口](../src/BPbar.MewUI/Program.cs) · [WinUI 入口](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
 
-1. `BluetoothCatalog` 读取 Windows 已知设备，射频搜寻保持关闭。设置尚无地址时，`Reader` 用设备名中的 `FreeClip` 或 `K380` 匹配。两路并行读取后合并结果。
-2. **FreeClip。** 只有 Windows 确认设备已连接电脑时才发起只读查询。打开 RFCOMM 通道前、释放通道后及两路读数合并前复查电脑链路，链路未确认时跳过查询或丢弃读数。协议解析处理分片、合包、校验和无效字段。分耳字段中的 0 表示未上报，字段缺失时连接状态未知，充电盒的 0 为有效读数。
-3. **K380。** 确认电脑链路后优先读取 Windows 设备电量属性，结果可能来自系统缓存。必要时通过同一设备的厂商 HID++ 电量功能查询电量档位。
-4. **快照提交。** `Snapshot` 记录 `CheckedUtc`、设备地址和 `DeviceValue[]`，分项顺序是左耳、右耳、充电盒和 K380 键盘。每个分项提供 `ConnectionKnown`、`Connected`、可空的 `Percent`、采样时间、来源和诊断状态。刷新提交后保存快照和匹配到的设备地址，再通知前端。
+## 验证范围
 
-每台设备在新连接后的限次读取最多执行三次，第二、三次前分别等待 2 秒和 4 秒。耳机取得左右耳状态标记即可结束，明确未上报也算已知。键盘取得电量或确认不支持读取时结束。设备断开会取消该设备的限次读取。后端会丢弃已取消的刷新结果，并过滤跨越重连或缓存删除的旧连接检查。定时与手动刷新共用 FreeClip 的 2、4、8、10 分钟失败退避，检测到断开时清除退避。[限次读取](../src/BPbar.Core/ConnectionBatteryRead.cs) · [刷新与连接检查](../src/BPbar.Core/BatteryMonitor.cs)
-
-## 设备分组与配置状态
-
-- `DisplayModel` 区分整机电脑链路、分耳在线状态和有效电量。电脑链路供设备操作和缓存恢复使用。分耳状态未知时保留卡片，每个可见分项按有效性显示电量或「未连接」。充电盒采用设备最近上报的有效读数，只供面板展示。托盘只取已确认在线的有效值，FreeClip 取左右耳最低值。保留这些内部区别可避免旧电量被计入汇总。
-- `Settings` 将 `Theme`、`PollSeconds`、`HideDisconnected`、`SeparateIcons` 作为用户偏好。默认跟随系统，每 60 秒刷新，保留断联设备并分设备显示托盘。界面初次加载时将刷新间隔约束在 15–3600 秒，主题值约束为 `System`、`Light` 或 `Dark`。
-- `EarbudAddress`、`KeyboardAddress` 和 `RemovedDeviceAddresses` 是监控会话维护的设备状态。提交用户偏好时，以会话中的最新设备状态为准。删除缓存前复查目标仍可见且断联，并查验 Windows 链路。成功后只记录规范化地址，不改变 Windows 配对。重新确认连接后恢复该项，随刷新保存。
-
-### 首次发现与配置保存（目标设计）
-
-- 当前 `BluetoothLinkState.Observe` 对新地址的第一次采样只建立基准。若启动时地址为空，首次刷新识别地址后到下次检查之间发生连接变化，就可能漏掉补刷。首次提交新地址时应以本轮已确认的**电脑链路**建立基准；如果本轮链路未知，则在首次取得确定样本时安排一次补刷。沿用现有按地址的观察、合并续读及取消逻辑，避免用分耳缺失或缺少百分比推断整机断开。[刷新与连接检查](../src/BPbar.Core/BatteryMonitor.cs)
-- 当前普通刷新每轮调用 `saveSettings`。目标是初次建档、用户偏好变化、设备地址变化、删除或恢复缓存列表时保存设置。普通电量更新只保存快照。宿主提供初次建档所需的文件状态，监控器在保存成功后才标记此次设置已写入；刷新中的写入失败留到后续刷新重试。显式修改或删除失败仍按原契约返回错误。
-- 回归场景包括首次发现时离线、首次轮询前已上线；诊断采样同时修改偏好；连续同值刷新；首次建档失败后重试；设备地址或缓存恢复后重启。分别检查有没有及时补刷，以及磁盘上的配置是否保留最后一次成功修改。
-
-## 手动重连与反馈
-
-`BluetoothReconnect` 校验目标地址并复查 Windows 配对和连接。FreeClip 按设备容器 ID 匹配经典蓝牙音频终结点，经内核流属性请求连接。K380 向对应地址发起一次 HID 服务发现，等待临时连接释放后再采样，设备链路由 Windows HID 驱动与键盘建立。发起请求后约 12 秒内获取两个连续在线样本，确认成功后安排新连接读数。异常记录在日志，前端从模型读取反馈。[Windows 音频重连接口](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/kernel-streaming-considerations) · [Windows 蓝牙服务发现](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-wsalookupservicebegin-for-service-discovery)
-
-`ReconnectFeedback` 按规范化地址保存状态。面板可见时的失败挂到本次打开，面板隐藏时的失败挂到下次打开。该次打开期间刷新仍可读到失败。面板实际显示后才计入打开次数，之后再打开且仍断联时按普通状态显示。重试、确认连接和删除缓存会清除旧失败状态。[重连反馈实现](../src/BPbar.Core/ReconnectFeedback.cs)
-
-## 核心验证
-
-从仓库根目录运行 `.\tools\Test.ps1 -CoreOnly`，执行协议和后端测试，包含报文解析、单耳与未知状态的模型投影、限次读取、断开取消、配置保存失败及重连反馈。完整测试另外运行桌面配置兼容、托盘和 WinUI 检查。运行方式见[构建与验证](../README.md#构建与验证)，历次自动与实机结果见[历史验收](history/README.md#验收档案)及[现行基线验收](history/WINUI-ACCEPTANCE.md#2026-12-02-移除-wpf-后的验证)。
+2026-12-05 的核心测试通过 17 项协议断言和 52 项后端断言。新增场景覆盖并发首次创建、旧配置迁移、损坏备份恢复、断联期间迟到结果的丢弃、无有效值时不入列、0% 入列、保存失败后的重试、使用旧设置编辑副本时保留设备历史、离线名称、连接未知时禁止删除、确认离线删除以及重新连接后等待首个有效值再入列。测试使用隔离配置文件和可控设备读数。BLE 专有设备、实际硬件的登录行为与不同驱动下的手动重连仍需对应设备或登录会话复核。桌面试验的实测范围另记在[行动记录](mewui-trial/action.md)。[核心测试](../tests/CoreTests.cs) · [协议测试](../tests/EarbudBatteryProtocolTests.cs) · [历次验收](history/README.md)

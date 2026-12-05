@@ -4,18 +4,20 @@ using System.Linq;
 
 namespace BPbar
 {
-    internal sealed class DeviceGroup
+    public sealed class DeviceGroup
     {
         public string Name, Letter, Address;
         public DeviceValue[] Values;
+        public bool? ComputerConnected;
+        public bool Audio;
         public bool Connected
         {
             // A reported case percentage alone must not make two unavailable earbuds live.
             get { return Values.Take(Letter == "F" ? 2 : Values.Length).Any(v => v.Connected && v.ConnectionKnown); }
         }
         public bool ConnectionKnown { get { return Values.Take(Letter == "F" ? 2 : Values.Length).All(v => v.ConnectionKnown); } }
-        public bool HasComputerLink { get { return Values.Any(v=>v.Connected && v.ConnectionKnown); } }
-        public bool CanRemove { get { return Address.Length!=0 && !HasComputerLink; } }
+        public bool HasComputerLink { get { return ComputerConnected ?? Values.Any(v=>v.Connected && v.ConnectionKnown); } }
+        public bool CanRemove { get { return !String.IsNullOrEmpty(Address) && (ComputerConnected == false || (ConnectionKnown && !HasComputerLink)); } }
         public string ConnectionText
         {
             get { return HasComputerLink ? "已连接" : "未连接"; }
@@ -34,19 +36,25 @@ namespace BPbar
 
         public static DeviceGroup[] Groups(Snapshot snapshot,Settings settings=null)
         {
-            string[] names = { "左耳", "右耳", "充电盒", "K380 键盘" };
-            DeviceValue[] values = names.Select((name, i) => snapshot != null && snapshot.Values != null && i < snapshot.Values.Length && snapshot.Values[i] != null
+            if (snapshot?.Devices != null) return snapshot.Devices;
+            if (snapshot == null) return (settings?.Devices ?? Array.Empty<KnownDevice>())
+                .Select(d => Reader.Unavailable(d, null, "等待首次读取")).ToArray();
+            // Adapt the four-column snapshots produced by the original WinUI version.
+            // New snapshots and first launch take the dynamic paths above.
+            string[] names = { "左耳", "右耳", "充电盒", "电量" };
+            DeviceValue[] values = names.Select((name, i) => snapshot.Values != null && i < snapshot.Values.Length && snapshot.Values[i] != null
                 ? snapshot.Values[i] : new DeviceValue { Name = name, Status = "等待首次读取" }).ToArray();
-            string earbudAddress=BluetoothConnection.Normalize(snapshot==null ? (settings==null ? null : settings.EarbudAddress) : snapshot.EarbudAddress);
-            string keyboardAddress=BluetoothConnection.Normalize(snapshot==null ? (settings==null ? null : settings.KeyboardAddress) : snapshot.KeyboardAddress);
+            string earbudAddress=BluetoothConnection.Normalize(snapshot.EarbudAddress);
+            string keyboardAddress=BluetoothConnection.Normalize(snapshot.KeyboardAddress);
             return new[] {
-                new DeviceGroup { Name="HUAWEI FreeClip", Letter="F", Address=earbudAddress, Values=values.Take(3).ToArray() },
-                new DeviceGroup { Name="Logitech K380", Letter="K", Address=keyboardAddress, Values=values.Skip(3).ToArray() }
+                new DeviceGroup { Name="耳机", Letter="F", Address=earbudAddress, Values=values.Take(3).ToArray() },
+                new DeviceGroup { Name=values[3].Name, Letter="K", Address=keyboardAddress, Values=values.Skip(3).ToArray() }
             };
         }
 
         public static DeviceGroup[] CachedGroups(Snapshot snapshot,Settings settings)
         {
+            if (snapshot?.Devices != null) return snapshot.Devices;
             var removed=settings.RemovedDeviceAddresses ?? new string[0];
             return Groups(snapshot,settings).Where(g=>g.HasComputerLink || !removed.Contains(g.Address,StringComparer.OrdinalIgnoreCase)).ToArray();
         }

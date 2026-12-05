@@ -1,6 +1,6 @@
 # BPbar 前端设计与实现
 
-BPbar 1.3.0 使用 C#、WinUI 3 和 .NET 10。前端负责 Windows 通知区域、窗口、用户操作和桌面持久化，由 `BPbar.Core` 提供蓝牙监控和设备数据。
+本分支的首版前端使用 C#、MewUI 和 Direct2D。下文保留 WinUI 3 的实现说明，便于复验共用后端和对照两种窗口行为。[MewUI 窗口、控件及源码设计](ui-design/mewui-design.md) · [首版验收记录](mewui-trial/action.md)
 
 [软件需求](requirements.md) · [界面规范与原型](ui-design/README.md) · [后端设计与实现](backend-design.md)
 
@@ -13,7 +13,7 @@ BPbar 1.3.0 使用 C#、WinUI 3 和 .NET 10。前端负责 Windows 通知区域�
 | `BatteryView`、`DeviceCard`、`BatteryReading` | 根据设备分组更新卡片和电量，向宿主提交刷新、设置、重连或删除操作。[WinUI 视图](../src/BPbar.WinUI/Views) |
 | `TrayIcons`、`TrayImage`、`Palette`、`TrayMenuWindow`、`TrayMenu` | 通过 WinForms `NotifyIcon` 提供托盘入口，绘制图标和提示，并打开 WinUI 菜单。[托盘图标](../src/BPbar.WinUI/Desktop/TrayIcons.cs) · [图标绘制](../src/BPbar.WinUI/Desktop/TrayImage.cs) · [配色](../src/BPbar.WinUI/Desktop/Palette.cs) · [托盘菜单宿主](../src/BPbar.WinUI/Desktop/TrayMenuWindow.cs) · [菜单视图](../src/BPbar.WinUI/Views/TrayMenu.xaml.cs) |
 | `SettingsWindow`、`SettingsView`、共享主题 | 承载设置窗口，校验并提交设置，响应主题和错误提示尺寸变化，提供共用控件样式。[设置窗口](../src/BPbar.WinUI/Desktop/SettingsWindow.cs) · [设置视图](../src/BPbar.WinUI/Views/SettingsView.xaml.cs) · [Theme.xaml](../src/BPbar.WinUI/Ui/Theme.xaml) |
-| `JsonFiles`、`Startup` | 读写配置和运行快照，维护当前用户登录启动项。[JSON 读写](../src/BPbar.WinUI/Desktop/JsonFiles.cs) · [登录启动](../src/BPbar.WinUI/Desktop/Startup.cs) |
+| `JsonFiles`、`Startup` | 读写配置和运行快照，维护当前用户登录启动项。[共用 JSON 读写](../src/BPbar.Core/JsonFiles.cs) · [WinUI 登录启动](../src/BPbar.WinUI/Desktop/Startup.cs) |
 
 ## 与后端对接
 
@@ -71,18 +71,18 @@ WinUI 项目将 `src/BPbar.Core/` 的 C# 源码编译进应用。`TrayApplicatio
 
 | 位置或入口 | 数据与行为 |
 | --- | --- |
-| EXE 同目录的 `settings.json` | 保存设备地址、主题、托盘模式、断联显示、刷新间隔和移除缓存列表。路径来自启动进程的 EXE，保存通过同目录临时文件替换。沿用旧配置字段，配置缺失或无法解析时使用默认值。 |
+| `%LOCALAPPDATA%\BPbar\settings.json` | 保存已入列设备的 Windows 名称、身份及用户设置。同一用户移动 EXE 后继续读原配置。新的保存先写同目录临时文件，再替换目标。首次启动与旧格式的具体规则见[后端设计](backend-design.md)。 |
 | 当前用户 Windows `Run` 项 | `BPbar` 指向当前 EXE，带 `--background`。识别匹配同一安装位置的旧 `FreeClipBattery` 项。 |
 | 应用目录上一级的 `intermediates/runtime/` | 保存 `app.log`、`latest.json` 和 `devices.json`。快照读写兼容旧日期格式。 |
 | 单实例启动 | 保留原有互斥体和事件名称。重复启动时通知已有实例显示面板，传入 `--settings` 时通知已有实例显示设置。 |
-| `--devices`、`--snapshot` | 分别调用 `BluetoothCatalog.List()` 或 `Reader.Read(settings)` 输出诊断结果。目标设计中 `--snapshot` 只读配置，匹配出的地址仅用于本次采样，持久化由常驻监控器负责。当前诊断入口仍会写回整份配置，可能覆盖并发保存的偏好。成功返回 0，快照含缺失读数时返回 2，异常返回 1 并记录日志。 |
+| `--devices`、`--snapshot` | 分别调用 `BluetoothCatalog.List()` 或 `Reader.Read(settings)` 输出诊断结果。采样使用独立的设置副本，设备历史由常驻监控器提交。快照含至少一项在线有效读数时返回 0，全部缺失返回 2，执行异常返回 1 并记录日志。 |
 
-[文件位置](../src/BPbar.Core/Files.cs) · [JSON 读写](../src/BPbar.WinUI/Desktop/JsonFiles.cs) · [登录启动](../src/BPbar.WinUI/Desktop/Startup.cs) · [诊断和单实例](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
+[文件位置](../src/BPbar.Core/Files.cs) · [JSON 读写](../src/BPbar.Core/JsonFiles.cs) · [登录启动](../src/BPbar.WinUI/Desktop/Startup.cs) · [诊断和单实例](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
 
 ## 构建与验证
 
-需求指定交付 Windows x64 自包含单文件 `BPbar.exe`。当前项目的 `AssemblyName`、构建默认输出和发布脚本文件名检查均使用 `BPbar-WinUI.exe`。实施时同步调整程序集名、WinUI 资源定位、构建与测试入口；用仅含新 EXE 的目录验证启动、主题资源及 `--devices`。这一差距仍待构建验证。[项目文件](../src/BPbar.WinUI/BPbar.WinUI.csproj) · [发布脚本](../tools/Publish-WinUI.ps1)
+默认的 MewUI 构建交付 Windows x64 自包含单文件 `app/BPbar.exe`，单文件目录已通过 `--devices` 实测。WinUI 分支入口为 `Build.ps1 -WinUI`，生成 `app/BPbar-WinUI.exe`。[MewUI 项目](../src/BPbar.MewUI/BPbar.MewUI.csproj) · [WinUI 项目](../src/BPbar.WinUI/BPbar.WinUI.csproj) · [构建和验证结果](mewui-trial/action.md)
 
-`Test.ps1` 运行协议、后端和 WinUI 回归，WinUI 套件覆盖配置兼容、托盘绘图及界面交互，生成浅色、深色及 100%、125%、150%、200% 缩放的离屏预览。托盘、焦点、设置和登录启动在真实 Windows 会话验证，设备读数及连接行为由相应蓝牙实机场景复验。独立后端与协议套件使用 `Test.ps1 -CoreOnly`。[WinUI 验收与实测记录](history/WINUI-ACCEPTANCE.md) · [后端设计与实现](backend-design.md)
+`Test.ps1` 运行协议、后端和 MewUI 回归。`Test.ps1 -WinUI` 运行 WinUI 套件，覆盖配置兼容、托盘绘图及界面交互，生成浅色、深色及 100%、125%、150%、200% 缩放的离屏预览。独立后端与协议套件使用 `Test.ps1 -CoreOnly`。[WinUI 验收与实测记录](history/WINUI-ACCEPTANCE.md) · [后端设计与实现](backend-design.md)
 
 新增验收应在真实 Windows 桌面记录触发与整块内容可见的时间，分开测试启动后立即打开、已预热后首次打开、再次打开及跨 DPI 显示。逐次核对 200 毫秒上限，并用逐帧录制检查有无空背板或分步加载。使用可控快照复验两态、升降、断联、淡出期间重连及相同读数刷新，再在桌面复核动画。历史断言和离屏图无法证明上述时延或动画已达标。[历史基线](history/WINUI-ACCEPTANCE.md#2026-12-02-移除-wpf-后的验证)

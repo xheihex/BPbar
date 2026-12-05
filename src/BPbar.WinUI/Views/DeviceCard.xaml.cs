@@ -34,7 +34,7 @@ public sealed partial class DeviceCard : UserControl
         Status.Style = UiTheme.Style(failed ? "ErrorText" : "SecondaryText");
         AutomationProperties.SetName(ReconnectButton, "重新连接 " + group.Name);
         AutomationProperties.SetName(RemoveButton, "删除 " + group.Name + " 的缓存");
-        Actions.Visibility = !pending && (!connected || connecting) && group.Address.Length != 0
+        Actions.Visibility = !pending && (group.CanRemove || connecting)
             ? Visibility.Visible : Visibility.Collapsed;
         ReconnectButton.IsEnabled = !connecting;
         RemoveButton.IsEnabled = !connecting && !refreshing;

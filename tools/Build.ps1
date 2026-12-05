@@ -1,11 +1,14 @@
 param(
     [string]$OutputPath,
-    [switch]$WinUI, # Retained for existing commands.
+    [switch]$WinUI,
     [string]$DotNetPath
 )
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-if (-not $OutputPath) { $OutputPath = 'app\BPbar-WinUI.exe' }
+if (-not $OutputPath) {
+    $OutputPath = if ($WinUI) { 'app\BPbar-WinUI.exe' } else { 'app\BPbar.exe' }
+}
 $outputFile = if ([IO.Path]::IsPathRooted($OutputPath)) { $OutputPath } else { Join-Path $projectRoot $OutputPath }
-& (Join-Path $PSScriptRoot 'Publish-WinUI.ps1') -OutputFile $outputFile -DotNetPath $DotNetPath
+$publisher = if ($WinUI) { 'Publish-WinUI.ps1' } else { 'Publish-MewUI.ps1' }
+& (Join-Path $PSScriptRoot $publisher) -OutputFile $outputFile -DotNetPath $DotNetPath

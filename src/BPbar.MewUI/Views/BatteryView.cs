@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Aprillz.MewUI;
+using Aprillz.MewUI.Animation;
+using Aprillz.MewUI.Controls;
+
+namespace BPbar.MewUI;
+
+internal sealed class BatteryView
+{
+    private readonly StackPanel cards = new StackPanel().Spacing(12);
+    private readonly Dictionary<string, BatteryCard> entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Label empty = new Label().Text("没有已连接的设备").Height(64).CenterHorizontal();
+    private readonly Label updated = new Label().FontSize(11).Right();
+    private readonly Button refreshButton;
+    private readonly Action<DeviceGroup> reconnect, remove;
+
+    internal Border Root { get; }
+    internal double PreferredHeight { get; private set; }
+    internal event Action SizeChanged;
+
+    internal BatteryView(Action refresh, Action settings, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
+    {
+        this.reconnect = reconnect;
+        this.remove = remove;
+        refreshButton = ActionButton("立即刷新", refresh);
+        var footer = new Grid().Columns("*,Auto").Height(54).Children(
+            ActionButton("设置", settings).Left().Bottom(),
+            new StackPanel().Spacing(3).Right().Bottom().Column(1).Children(updated, refreshButton));
+        var body = new Grid().Children(cards, empty);
+        Root = new Border().CornerRadius(10).BorderThickness(1).Padding(19).Child(
+            new Grid().Rows("*,54").Spacing(12).Children(
+                new ScrollViewer().Padding(0).BorderThickness(0)
+                    .Scroll(ScrollMode.Auto, ScrollMode.Disabled).Content(body), footer.Row(1)));
+        Root.FontFamily = "Microsoft YaHei UI";
+        UpdateHeight();
+    }
+
+    internal static Button ActionButton(string text, Action click) =>
+        new Button().Content(text, accessKey: false).OnClick(click).Height(32).MinWidth(0)
+            .FontSize(13).Padding(12, 2).CornerRadius(6);
+
+    internal void Update(DeviceGroup[] visibleGroups, DateTime? checkedUtc, bool refreshing,
+        string theme, Func<string, ReconnectStatus> status, bool animate)
+    {
+        var colors = new BatteryColors(theme);
+        Root.Background = colors.Surface;
+        Root.BorderBrush = colors.Frame;
+        Root.Foreground = colors.Text;
+        updated.Foreground = empty.Foreground = colors.Muted;
+        updated.Text = checkedUtc?.ToLocalTime().ToString("HH:mm:ss' 更新'") ?? "等待首次读取";
+        ((TextBlock)refreshButton.Content).Text = refreshing ? "正在读取…" : "立即刷新";
+        refreshButton.IsEnabled = !refreshing;
+        var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in visibleGroups)
+        {
+            string key = string.IsNullOrEmpty(group.Address) ? group.Name : group.Address;
+            retained.Add(key);
+            if (entries.TryGetValue(key, out var card) && card.Count != group.Values.Length)
+                RemoveCard(key, card);
+            bool existing = entries.TryGetValue(key, out card);
+            if (!existing)
+            {
+                card = new BatteryCard(group, reconnect, remove);
+                entries.Add(key, card);
+                cards.Add(card.Root);
+            }
+            card.Update(group, refreshing, status(group.Address), colors, existing && animate);
+        }
+        foreach (var pair in entries.Where(item => !retained.Contains(item.Key)).ToArray())
+        {
+            if (animate) pair.Value.FadeOut(() => RemoveCard(pair.Key, pair.Value));
+            else RemoveCard(pair.Key, pair.Value);
+        }
+        UpdateHeight();
+    }
+
+    private void RemoveCard(string key, BatteryCard card)
+    {
+        if (!entries.TryGetValue(key, out var current) || current != card) return;
+        card.StopAnimations();
+        cards.Remove(card.Root);
+        entries.Remove(key);
+        UpdateHeight();
+    }
+
+    private void UpdateHeight()
+    {
+        empty.IsVisible = entries.Count == 0;
+        double body = empty.IsVisible ? empty.Height
+            : entries.Values.Sum(card => card.Root.Height) + (entries.Count - 1) * cards.Spacing;
+        double height = 40 + body + 12 + 54;
+        if (height == PreferredHeight) return;
+        PreferredHeight = height;
+        SizeChanged?.Invoke();
+    }
+}
+
+internal sealed class BatteryCard
+{
+    private readonly TextBlock name = new TextBlock().FontSize(14).SemiBold().CenterVertical()
+        .TextTrimming(TextTrimming.CharacterEllipsis);
+    private readonly Label failure = new Label().Text("连接失败").FontSize(11).CenterVertical();
+    private readonly Button reconnect, remove;
+    private readonly Reading[] readings;
+    private readonly AnimationClock fade;
+    private DeviceGroup group;
+    internal Border Root { get; }
+    internal int Count => readings.Length;
+
+    internal BatteryCard(DeviceGroup group, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
+    {
+        this.group = group;
+        bool multi = group.Values.Length > 1;
+        this.reconnect = BatteryView.ActionButton("重新连接", () => reconnect(this.group)).FontSize(11).Padding(6, 1).Height(26);
+        this.remove = BatteryView.ActionButton("删除", () => remove(this.group)).FontSize(11).Padding(6, 1).Height(26);
+        var header = new Grid().Columns("*,Auto").Spacing(6).Children(name,
+            new StackPanel().Horizontal().Spacing(4).CenterVertical().Column(1)
+                .Children(failure, this.reconnect, this.remove));
+        var columns = new UniformGrid().Rows(1).Columns(group.Values.Length).Spacing(12);
+        readings = group.Values.Select(_ => new Reading(multi)).ToArray();
+        foreach (var reading in readings) columns.Add(reading.Root);
+        Root = new Border().Height(multi ? 120 : 97).Padding(14, 9).CornerRadius(10).BorderThickness(1)
+            .Child(new Grid().Rows("28,*").Spacing(3).Children(header, columns.Row(1)));
+        fade = new AnimationClock(TimeSpan.FromMilliseconds(160)).AttachTo(Root);
+        fade.TickCallback = t => Root.Opacity = 1 - t;
+    }
+
+    internal void Update(DeviceGroup next, bool refreshing, ReconnectStatus status, BatteryColors colors, bool animate)
+    {
+        fade.Stop();
+        Root.Opacity = 1;
+        Root.IsHitTestVisible = true;
+        group = next;
+        Root.Background = colors.Card;
+        Root.BorderBrush = colors.Outline;
+        name.Text = next.Name;
+        name.Foreground = next.ConnectionKnown && !next.HasComputerLink ? colors.Muted : colors.Text;
+        bool offline = next.CanRemove && status != ReconnectStatus.Connected;
+        failure.IsVisible = offline && status == ReconnectStatus.Failed;
+        failure.Foreground = colors.Error;
+        reconnect.IsVisible = remove.IsVisible = offline;
+        reconnect.IsEnabled = remove.IsEnabled = !refreshing && status != ReconnectStatus.Connecting;
+        ((TextBlock)reconnect.Content).Text = status == ReconnectStatus.Connecting ? "连接中…" : "重新连接";
+        for (int i = 0; i < readings.Length; i++)
+            readings[i].Update(next.Values[i], colors, animate);
+    }
+
+    internal void FadeOut(Action completed)
+    {
+        if (fade.IsRunning) return;
+        Root.IsHitTestVisible = false;
+        fade.CompletedCallback = completed;
+        fade.Start();
+    }
+
+    internal void StopAnimations()
+    {
+        fade.Stop();
+        foreach (var reading in readings) reading.StopAnimation();
+    }
+
+    private sealed class Reading
+    {
+        private readonly Label caption = new Label().FontSize(11);
+        private readonly Label number = new Label().FontFamily("Segoe UI").Bold().CenterVertical();
+        private readonly ProgressBar bar = new ProgressBar().Height(4).MinHeight(0).CornerRadius(2)
+            .Padding(0).BorderThickness(0);
+        private readonly AnimationClock clock;
+        private int? target;
+        private Color targetColor;
+        internal Grid Root { get; }
+
+        internal Reading(bool multi)
+        {
+            Root = multi
+                ? new Grid().Rows("18,*,4").Children(caption, number.Row(1), bar.Row(2))
+                : new Grid().Columns("Auto,*").Spacing(16).Children(number, bar.Column(1).CenterVertical());
+            clock = new AnimationClock(TimeSpan.FromMilliseconds(180)).AttachTo(bar);
+        }
+
+        internal void Update(DeviceValue value, BatteryColors colors, bool animate)
+        {
+            int? next = DisplayModel.HasLiveBattery(value) ? value.Percent : null;
+            caption.Text = value.Name;
+            caption.Foreground = colors.Muted;
+            number.Text = DisplayModel.BatteryText(value);
+            number.FontSize = next.HasValue ? 28 : 16;
+            number.Foreground = next.HasValue ? colors.Text : colors.Muted;
+            bar.Background = colors.Track;
+            Color color = colors.Level(next);
+            if (animate && target == next && targetColor == color) return;
+            target = next;
+            targetColor = color;
+            clock.Stop();
+            if (!animate)
+            {
+                bar.Value = next ?? 0;
+                bar.Fill = color;
+                return;
+            }
+            double from = bar.Value, to = next ?? 0;
+            var initialColor = bar.Fill;
+            clock.TickCallback = progress =>
+            {
+                bar.Value = from + (to - from) * progress;
+                bar.Fill = initialColor.Lerp(color, progress);
+            };
+            clock.Start();
+        }
+
+        internal void StopAnimation() => clock.Stop();
+    }
+}

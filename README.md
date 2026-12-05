@@ -1,16 +1,22 @@
 # BPbar
 
-BPbar 在 Windows 通知区域显示受支持蓝牙设备的电量。
+BPbar 在 Windows 通知区域显示已连接设备的电量。`codex/mewui-trial` 提供第一次 MewUI + Direct2D 界面试用。[试验路线图](docs/mewui-trial/roadmap.md) · [MewUI 界面设计](docs/ui-design/mewui-design.md) · [试验结果](docs/mewui-trial/action.md)
 
 ## 使用
 
-构建后运行 `app/BPbar-WinUI.exe`。也可将这个单文件复制到 Windows x64 的可写目录运行。保留现有配置时，一并复制 EXE 同目录的 `settings.json`。切换版本前先从右键菜单退出当前 BPbar。
+构建后运行 `app/BPbar.exe`。想先看界面，可运行下面的演示，调整设置或反复点「立即刷新」，查看双耳、单耳、整机离线、空列表和重新入列。演示的设备、偏好和登录开关都在内存中，与日常实例独立。
+
+```powershell
+.\app\BPbar.exe --demo --settings
+```
+
+正式运行可直接双击 EXE。MewUI 和 WinUI 正常模式共享单实例，切换版本前请从托盘菜单退出当前 BPbar。当前用户的设置和设备历史存放在 `%LOCALAPPDATA%\BPbar\settings.json`。用户文件尚未建立时，程序会尝试从 EXE 同目录迁入合法的旧配置并保留原件。全新安装没有旧配置时创建 `{}`，默认跟随系统、保留离线卡片、显示汇总图标，每 120 秒刷新。
 
 点击通知区域的电量图标打开面板。面板在首帧完成后显示已有电量，后台刷新随后更新读数。点击面板外或按 Esc 收起。面板右键菜单打开时，先按 Esc 关闭菜单。右键托盘图标可以刷新、打开设置或退出。重复运行程序会唤出已有实例。
 
 主面板左下角提供设置入口，刷新时间位于“立即刷新”上方。“BPbar · 设置”中的每项修改会自动应用和保存，右上角可以关闭窗口，切换到其他窗口时设置仍保持打开。
 
-WinUI 3 版在设置窗口获得焦点时同时显示电量面板，可以直接预览主题和断联设备显示的变化。切换到其他应用、最小化或关闭设置时，预览收起。回到设置时，面板再次显示。
+设置窗口获得焦点时同时显示电量面板，可以直接预览主题和断联设备显示的变化。切换到其他应用、最小化或关闭设置时，预览收起。回到设置时，面板再次显示。
 
 多子单元设备在一张卡片内分列显示电量，例如耳机的左耳、右耳和充电盒。单电量设备使用单行卡片。设置窗口可调整：
 
@@ -28,7 +34,7 @@ WinUI 3 版在设置窗口获得焦点时同时显示电量面板，可以直接
 
 保留断联设备显示时，可以在已配对设备的卡片上点「重新连接」。卡片显示「连接中…」，失败后可以再次点击。每次失败只提示一次。面板开着就立即显示「连接失败」，已收起则在下次打开时显示。看过提示并收起面板后，再打开时仍断联就显示「未连接」。连上后自动刷新电量。使用支持多主机切换的蓝牙键盘时，请开机并选中本机通道；键盘休眠时可按键唤醒。
 
-点「删除」可把断联设备从面板及托盘显示中移除，重启后仍保持移除，重新连接电脑时恢复显示。Windows 配对会保留。
+点「删除」可移除已确认离线设备的历史记录，重启后仍保持移除。设备以后重新连接本机并成功返回有效读数时再次入列。Windows 配对会保留。
 
 托盘显示完整的 0–100 整数。分耳耳机的托盘数字取在线左右耳的最低有效电量。分设备模式用图标顶边的色条区分设备。数字主体背景为绿色（41–100%）、琥珀色（21–40%）、红色（0–20%），未知或断联为灰色。全部设备断联并隐藏时仍保留一个面板入口。
 
@@ -40,29 +46,29 @@ WinUI 3 版在设置窗口获得焦点时同时显示电量面板，可以直接
 
 ## 构建与验证
 
-BPbar 使用 WinUI 3、[global.json](global.json) 指定的 .NET SDK 10.0.404 和锁定的 NuGet 依赖。Release 构建生成 Windows x64 自包含单文件 `app/BPbar-WinUI.exe`。
+在 Windows x64 上准备 Git、[global.json](global.json) 指定的 .NET SDK 10.0.404，以及包含 x64 MSVC 和 Windows SDK 的 Visual Studio C++ 桌面构建工具。首次构建会把固定提交的 MewUI 源码取到 `dependency/MewUI`，并还原微软的编译期依赖。默认入口生成 Native AOT 单文件 `app/BPbar.exe`。[微软 Native AOT 构建环境](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/)
 
 ```powershell
 .\tools\Build.ps1
 .\tools\Test.ps1
 ```
 
-如果 SDK 未加入 PATH，可在上述命令中加 `-DotNetPath` 并传入 `dotnet.exe` 的完整路径。使用 `Build.ps1 -OutputPath` 可输出到另一个目录，文件名须为 `BPbar-WinUI.exe`，供 WinUI 加载内嵌资源。
+如果 SDK 未加入 PATH，可在上述命令中加 `-DotNetPath` 并传入该 SDK 的 `dotnet.exe` 路径。使用 `Build.ps1 -OutputPath` 可指定另一处交付路径。首版的源码、上游构建开关与职责边界见[详细设计](docs/ui-design/mewui-design.md)。
 
-`Test.ps1` 运行协议、后端、配置兼容、托盘绘图及 WinUI 界面回归。已有的 `-WinUI` 构建和测试命令仍可使用。日志与离屏预览位于 `intermediates/verification/`。
+`Test.ps1` 运行协议、后端、MewUI 离屏控件测试以及发布件桌面冒烟检查。界面结果与浅深主题截图位于 `intermediates/verification/mewui/`。使用 `Build.ps1 -WinUI` 可另行生成 `app/BPbar-WinUI.exe`，`Test.ps1 -WinUI` 运行原有 WinUI 回归。
 
 蓝牙读取、重连、刷新状态和电量计算的共用源码位于 [BPbar.Core](src/BPbar.Core)。改动这些代码时，可以运行 `.\tools\Test.ps1 -CoreOnly` 单独验证协议及后端。
 
 可选启动参数
 
 ```powershell
-.\app\BPbar-WinUI.exe --background  # 只在后台启动
-.\app\BPbar-WinUI.exe --settings    # 打开正常设置窗口
-.\app\BPbar-WinUI.exe --snapshot    # 读取一次，写入运行快照后退出
-.\app\BPbar-WinUI.exe --devices     # 导出已配对设备列表
+.\app\BPbar.exe --background  # 只在后台启动
+.\app\BPbar.exe --settings    # 打开正常设置窗口
+.\app\BPbar.exe --snapshot    # 读取一次，写入运行快照后退出
+.\app\BPbar.exe --devices     # 导出 Windows 已知的经典蓝牙设备
 ```
 
-设置保存在 EXE 同目录的 `settings.json`。运行日志和最近一次快照位于应用目录上一级的 `intermediates/runtime/`。本机设置、生成产物、设备验证原始记录及恢复备份由 Git 忽略。
+运行日志和最近一次快照位于应用目录上一级的 `intermediates/runtime/`。本机诊断文件含设备信息。现版支持经典蓝牙设备的 Windows 电量属性及已适配的专用协议，详细范围见[后端设计](docs/backend-design.md)。
 
 ## 项目文档
 

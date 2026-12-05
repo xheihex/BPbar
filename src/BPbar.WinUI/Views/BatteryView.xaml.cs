@@ -9,32 +9,42 @@ namespace BPbar.WinUI;
 public sealed partial class BatteryView : UserControl
 {
     private readonly Action refresh, settings;
+    private readonly Action<DeviceGroup> reconnect, remove;
 
     internal BatteryView(Action refresh, Action settings, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
     {
         this.refresh = refresh;
         this.settings = settings;
+        this.reconnect = reconnect;
+        this.remove = remove;
         InitializeComponent();
-        Earbuds.Configure(reconnect, remove);
-        Keyboard.Configure(reconnect, remove);
     }
 
     internal event Action ContentHeightChanged;
 
     internal void Update(Snapshot snapshot, bool refreshing, Settings preferences, Func<string, ReconnectStatus> reconnectStatus)
     {
-        DeviceGroup[] groups = DisplayModel.VisibleGroups(snapshot, preferences);
-        UpdateCard(Earbuds, groups.FirstOrDefault(group => group.Letter == "F"));
-        UpdateCard(Keyboard, groups.FirstOrDefault(group => group.Letter == "K"));
-        EmptyState.Visibility = groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var cached = DisplayModel.CachedGroups(snapshot, preferences);
+        var visible = DisplayModel.VisibleGroups(snapshot, preferences).Select(g => g.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        while (Cards.Children.Count > cached.Length) Cards.Children.RemoveAt(Cards.Children.Count - 1);
+        for (int i = 0; i < cached.Length; ++i)
+        {
+            if (i == Cards.Children.Count)
+            {
+                var card = new DeviceCard();
+                card.Configure(reconnect, remove);
+                Cards.Children.Add(card);
+            }
+            var group = cached[i];
+            ((DeviceCard)Cards.Children[i]).Update(visible.Contains(group.Address) ? group : null,
+                snapshot == null, refreshing, reconnectStatus(group.Address));
+        }
+        Cards.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.Visibility = visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         RefreshButton.IsEnabled = !refreshing;
         RefreshButton.Content = refreshing ? "正在读取…" : "立即刷新";
         UpdatedText.Text = snapshot == null ? "等待首次读取" : snapshot.CheckedUtc.ToLocalTime().ToString("HH:mm:ss") + " 更新";
 
-        void UpdateCard(DeviceCard card, DeviceGroup group)
-        {
-            card.Update(group, snapshot == null, refreshing, group == null ? ReconnectStatus.Idle : reconnectStatus(group.Address));
-        }
     }
 
     internal void ShowError(string message)

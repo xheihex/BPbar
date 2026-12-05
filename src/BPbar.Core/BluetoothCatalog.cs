@@ -6,7 +6,7 @@ using Microsoft.Win32;
 
 namespace BPbar
 {
-    public sealed class CatalogDevice { public string Name; public string Address; public bool Connected; }
+    public sealed class CatalogDevice { public string Name; public string Address; public bool Connected; public uint ClassOfDevice; }
     internal static class BluetoothCatalog
     {
         internal static Guid FindContainer(string address)
@@ -34,11 +34,11 @@ namespace BPbar
         {
             var result=new List<CatalogDevice>();
             // Enumerate only Windows' known devices; never perform a radio inquiry.
-            Search search=new Search { Size=Marshal.SizeOf(typeof(Search)), Authenticated=true, Remembered=true, Connected=true, Inquiry=false };
-            Info info=new Info { Size=Marshal.SizeOf(typeof(Info)) };
+            Search search=new Search { Size=Marshal.SizeOf<Search>(), Authenticated=true, Remembered=true, Connected=true, Inquiry=false };
+            Info info=new Info { Size=Marshal.SizeOf<Info>() };
             IntPtr find=BluetoothFindFirstDevice(ref search,ref info);
             if(find==IntPtr.Zero) return result.ToArray();
-            try { do { result.Add(new CatalogDevice { Name=info.Name??"",Address=info.Address.ToString("X12"),Connected=info.Connected }); info.Size=Marshal.SizeOf(typeof(Info)); } while(BluetoothFindNextDevice(find,ref info)); }
+            try { do { result.Add(new CatalogDevice { Name=info.Name??"",Address=info.Address.ToString("X12"),Connected=info.Connected,ClassOfDevice=info.Class }); info.Size=Marshal.SizeOf<Info>(); } while(BluetoothFindNextDevice(find,ref info)); }
             finally { BluetoothFindDeviceClose(find); }
             return result.ToArray();
         }

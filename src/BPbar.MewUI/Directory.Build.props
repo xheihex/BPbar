@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)../../intermediates/mewui-trial/artifacts</ArtifactsPath>
+  </PropertyGroup>
+</Project>

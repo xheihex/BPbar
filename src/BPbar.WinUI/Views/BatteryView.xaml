@@ -8,8 +8,7 @@
         <Grid RowDefinitions="*,Auto" RowSpacing="16">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" IsTabStop="False">
                 <StackPanel Spacing="12">
-                    <local:DeviceCard x:Name="Earbuds" />
-                    <local:DeviceCard x:Name="Keyboard" />
+                    <StackPanel x:Name="Cards" Spacing="12" />
                     <TextBlock x:Name="EmptyState" Style="{StaticResource BodyText}"
                                Foreground="{ThemeResource SecondaryBrush}" Text="没有已连接的设备"
                                HorizontalAlignment="Center" Margin="0,32" Visibility="Collapsed" />

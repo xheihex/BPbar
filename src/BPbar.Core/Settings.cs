@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Linq;
 
 namespace BPbar
 {
@@ -8,17 +9,24 @@ namespace BPbar
         internal const int MinPollSeconds = 15, MaxPollSeconds = 3600;
         public string EarbudAddress = "";
         public string KeyboardAddress = "";
-        public int PollSeconds = 60;
-        public bool SeparateIcons = true;
+        public int PollSeconds = 120;
+        public bool SeparateIcons;
         public string Theme = "System";
         public bool HideDisconnected = false;
         public string[] RemovedDeviceAddresses = new string[0];
+        public KnownDevice[] Devices = Array.Empty<KnownDevice>();
 
         public void Normalize()
         {
             PollSeconds = Math.Max(MinPollSeconds, Math.Min(PollSeconds, MaxPollSeconds));
             if (Theme != "Light" && Theme != "Dark") Theme = "System";
             if (RemovedDeviceAddresses == null) RemovedDeviceAddresses = new string[0];
+            Devices = (Devices ?? Array.Empty<KnownDevice>())
+                .Where(d => d != null && !String.IsNullOrWhiteSpace(d.Name))
+                .Select(d => new KnownDevice { Address = BluetoothConnection.Normalize(d.Address), Name = d.Name,
+                    Earbuds = d.Earbuds, Audio = d.Audio, LastCase = d.LastCase is >= 0 and <= 100 ? d.LastCase : null })
+                .Where(d => d.Address.Length == 12 && d.Address.All(Uri.IsHexDigit))
+                .DistinctBy(d => d.Address, StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
         internal Settings Copy() { return (Settings)MemberwiseClone(); }
