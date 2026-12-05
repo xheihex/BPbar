@@ -4,6 +4,8 @@
 
 [软件需求](requirements.md) · [界面规范与原型](ui-design/README.md) · [后端设计与实现](backend-design.md)
 
+电量面板按可见卡片的高度和固定底栏收紧。MewUI 与 WinUI 共用目标屏高三分之二的物理像素上限，并将窗口限制在可用工作区内。MewUI 在目标 DPI 下逐卡测量，只在超限时显示卡片区滚动条。设置窗口按内容高度伸缩，托盘按原型字体分别绘制各尺寸的数字图标。[窗口定位](../src/BPbar.WinUI/Desktop/TrayPlacement.cs) · [MewUI 设计](ui-design/mewui-design.md)
+
 ## 模块职责
 
 | 模块 | 职责 |

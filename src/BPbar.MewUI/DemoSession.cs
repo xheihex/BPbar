@@ -17,7 +17,7 @@ internal sealed class DemoSession
     internal bool Login;
 
     internal DemoSession() => Sample();
-    internal void Refresh() { phase = (phase + 1) % 5; Sample(); }
+    internal void Refresh() { phase = (phase + 1) % 6; Sample(); }
     internal void Remove(DeviceGroup group) { removed.Add(group.Address); Sample(); }
 
     private void Sample()
@@ -29,6 +29,15 @@ internal sealed class DemoSession
         var keyboard = new DeviceGroup { Address = Keyboard, Name = "便携键盘 · 长设备显示名称示例", Letter = "K",
             ComputerConnected = true, Values = [Value("电量", phase == 0 ? 100 : 20, true)] };
         var groups = phase == 3 ? Array.Empty<DeviceGroup>() : new[] { buds, keyboard };
+        if (phase == 5)
+        {
+            var accessories = Enumerable.Range(1, 16).Select(i => new DeviceGroup
+            {
+                Address = (0x020000000002L + i).ToString("X12"), Name = $"演示外设 {i}", Letter = "B",
+                ComputerConnected = true, Values = [Value("电量", i * 5, true)]
+            });
+            groups = groups.Concat(accessories).ToArray();
+        }
         if (phase == 4) removed.Clear();
         groups = groups.Where(g => !removed.Contains(g.Address)).ToArray();
         Settings.Devices = groups.Select(g => new KnownDevice { Address = g.Address, Name = g.Name,

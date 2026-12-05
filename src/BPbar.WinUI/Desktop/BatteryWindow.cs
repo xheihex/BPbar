@@ -80,7 +80,7 @@ internal sealed class BatteryWindow : Window
         double scale = NativeWindow.ScaleAt(point);
         int margin = NativeWindow.Pixels(TrayMarginDip, scale);
         int width = Math.Min(NativeWindow.Pixels(WidthDip, scale), work.Width);
-        int maxHeight = Math.Max(1, work.Height - 2 * margin);
+        int maxHeight = TrayPlacement.MaxPanelHeight(screen.Bounds.Height, work.Height - 2 * margin);
 
         view.Measure(new Windows.Foundation.Size(width / scale, Double.PositiveInfinity));
         int height = Math.Clamp(NativeWindow.Pixels(view.DesiredSize.Height, scale), 1, maxHeight);

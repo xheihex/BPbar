@@ -6,6 +6,9 @@ namespace BPbar
 {
     internal static class TrayPlacement
     {
+        public static int MaxPanelHeight(int displayHeight, int availableHeight) =>
+            Math.Max(1, (int)Math.Min(availableHeight, (long)displayHeight * 2 / 3));
+
         public static Point Origin(Rectangle bounds, Rectangle work, int width, int height, int margin)
         {
             int x = work.Left > bounds.Left ? work.Left + margin : work.Right - width - margin;

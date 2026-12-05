@@ -15,6 +15,7 @@ internal sealed class BatteryView
     private readonly Label empty = new Label().Text("没有已连接的设备").Height(64).CenterHorizontal();
     private readonly Label updated = new Label().FontSize(11).Right();
     private readonly Button refreshButton;
+    private readonly Grid layout, footer;
     private readonly Action<DeviceGroup> reconnect, remove;
 
     internal Border Root { get; }
@@ -26,14 +27,21 @@ internal sealed class BatteryView
         this.reconnect = reconnect;
         this.remove = remove;
         refreshButton = ActionButton("立即刷新", refresh);
-        var footer = new Grid().Columns("*,Auto").Height(54).Children(
+        footer = new Grid().Columns("*,Auto").Height(54).Children(
             ActionButton("设置", settings).Left().Bottom(),
             new StackPanel().Spacing(3).Right().Bottom().Column(1).Children(updated, refreshButton));
         var body = new Grid().Children(cards, empty);
-        Root = new Border().CornerRadius(10).BorderThickness(1).Padding(19).Child(
-            new Grid().Rows("*,54").Spacing(12).Children(
-                new ScrollViewer().Padding(0).BorderThickness(0)
-                    .Scroll(ScrollMode.Auto, ScrollMode.Disabled).Content(body), footer.Row(1)));
+        var scroll = new ScrollViewer().Padding(0).BorderThickness(0)
+            .Scroll(ScrollMode.Auto, ScrollMode.Disabled).Content(body);
+        scroll.ScrollChanged += () =>
+        {
+            // Both arranged sizes are already rounded to physical pixels. Auto forgives
+            // one pixel of overflow, but the last pixel of a device card must be reachable.
+            scroll.VerticalScroll = scroll.ExtentHeight > scroll.ViewportHeight ? ScrollMode.Visible : ScrollMode.Auto;
+        };
+        layout = new Grid().Rows("*,Auto").Spacing(12).Children(
+            scroll, footer.Row(1));
+        Root = new Border().CornerRadius(10).BorderThickness(1).Padding(19).Child(layout);
         Root.FontFamily = "Microsoft YaHei UI";
         UpdateHeight();
     }
@@ -71,7 +79,11 @@ internal sealed class BatteryView
         }
         foreach (var pair in entries.Where(item => !retained.Contains(item.Key)).ToArray())
         {
-            if (animate) pair.Value.FadeOut(() => RemoveCard(pair.Key, pair.Value));
+            if (animate) pair.Value.FadeOut(() =>
+            {
+                RemoveCard(pair.Key, pair.Value);
+                UpdateHeight();
+            });
             else RemoveCard(pair.Key, pair.Value);
         }
         UpdateHeight();
@@ -83,15 +95,23 @@ internal sealed class BatteryView
         card.StopAnimations();
         cards.Remove(card.Root);
         entries.Remove(key);
-        UpdateHeight();
+    }
+
+    internal int PreferredHeightPixels(double scale)
+    {
+        // MewUI rounds each child's explicit height before StackPanel sums them.
+        // Rounding the total just once can clip the last card on a fractional-DPI monitor.
+        int body = entries.Count == 0 ? LayoutRounding.RoundToPixelInt(empty.Height, scale)
+            : entries.Values.Sum(card => LayoutRounding.RoundToPixelInt(card.Root.Height, scale))
+                + LayoutRounding.RoundToPixelInt((entries.Count - 1) * cards.Spacing, scale);
+        return body + LayoutRounding.RoundToPixelInt(footer.Height, scale)
+            + LayoutRounding.RoundToPixelInt(Root.Padding.VerticalThickness + Root.BorderThickness * 2 + layout.Spacing, scale);
     }
 
     private void UpdateHeight()
     {
         empty.IsVisible = entries.Count == 0;
-        double body = empty.IsVisible ? empty.Height
-            : entries.Values.Sum(card => card.Root.Height) + (entries.Count - 1) * cards.Spacing;
-        double height = 40 + body + 12 + 54;
+        double height = PreferredHeightPixels(1);
         if (height == PreferredHeight) return;
         PreferredHeight = height;
         SizeChanged?.Invoke();

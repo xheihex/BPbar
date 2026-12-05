@@ -26,7 +26,7 @@ $sdk = '.\intermediates\winui-exe-size\dotnet\dotnet.exe'
 
 链接器版本为 14.44.35230，Windows SDK x64 导入库来自 `Microsoft.Windows.SDK.CPP.x64 10.0.26100.7463`，Native AOT 编译器为 10.0.15。实收 Visual Studio 通道目录文件的字节摘要与通道声明有差异；本次单独校验了四个 VSIX 的 SHA-256、link.exe 的微软签名和 SDK NuGet 包的签名。中间文件位于 `intermediates/mewui-trial/`，构建未修改系统工具链。
 
-## 交付与验证结果
+## 首次交付与验证结果（dac76a5）
 
 | 验证对象 | 本轮结果 |
 | --- | --- |
@@ -40,3 +40,18 @@ $sdk = '.\intermediates\winui-exe-size\dotnet\dotnet.exe'
 桌面记录和原始设备证据保存在本机的 `evidence/mewui-trial/`，不纳入 Git。可重建的测试日志与五张离屏图片在 `intermediates/verification/mewui/`。本文及设计页中的发布件图片来自演示数据。
 
 **待验收**　从实体托盘点击到全部内容上屏是否每次 ≤200 ms、混合 DPI、高对比度实机、讲述人完整播报、实际重新登录和真实设备从离线到重连，都需要各自对应的环境。当前 Windows 枚举覆盖经典蓝牙；BLE-only 外设的连接身份映射与读取仍待实现及实测。MewUI、GDI、WinUI 的最终取舍留到同机试用后决定。
+
+## 2026-12-05 试用反馈与第二次发布
+
+| 项目 | 发现、修改与复验 |
+| --- | --- |
+| 面板高度 | 原版按工作区高度封顶，并将所有卡片的 DIP 总和一次换算，分数缩放下可能少算像素。现按目标 DPI 逐卡取整，再将窗口限制在完整屏高三分之二及工作区以内。空态、三张短卡、十二张长列表和淡出回缩分别在 100%、150% 离屏验证。恰好放下时无滚动条，少一个物理像素即允许滚动，恢复后滚动条消失。 |
+| 实际桌面 | 在 2560×1440、125% 的显示器上通过正式 EXE 的演示刷新按钮切换卡片。两张混合卡高 419 px，空列表 213 px，18 张卡片封顶 960 px，恢复两张为 419 px。四种状态的右边缘和底边均相同。[长列表截图](../ui-design/mewui/panel-overflow.png) |
+| 托盘数字 | 移除原有拉伸点阵，按原型用 Segoe UI Bold 和全宽顶边直接绘制 16–64 px 的十种尺寸。16 px 下 0–100 的像素图各不相同。将 56 px 的 18、35、81 和破折号与原型 PNG 的白色字形比较，前景像素的交并比分别约为 92%、95%、85% 和 100%。另从十种 Windows HICON 读回像素，逐项比对通过。[原尺寸样张](../ui-design/mewui/tray-icons.png) |
+| 设置底部 | 原版固定 384 DIP 并叠加了仓库链接前后的空距。现在正常客户区为 314 DIP，链接图标底部保留约 8 DIP。96 DPI 下输入无效刷新间隔时实测增高为 343 px，修正后回到 314 px。桌面切换焦点时也复现了设置已获前台但预览仍隐藏的情况，现于激活交接期间短暂重查前台句柄。桌面复验观察到设置和预览同时可见，Esc 分别关闭下拉及窗口。[设置截图](../ui-design/mewui/settings-light.png) |
+
+Windows UI Automation 在空列表及两张卡片时报告不可滚动，18 张时报告可纵向滚动。滚到末尾后滚动位置为 100%，刷新按钮底边始终位于屏幕纵坐标 1340 px。回到两张卡片后，滚动条消失。
+
+最终 `app/BPbar.exe` 为 7,086,080 字节，SHA-256 为 `C1AC976AB041E821FACEFB1CA2EB8EE68758F606FDE2C6C5924F1B851698809C`，与测试发布件一致。通过 17 项协议、52 项后端、67 项 MewUI 视图断言、发布件桌面冒烟测试和 115 项 WinUI 回归。
+
+发布、测试及桌面测量日志在本机 `intermediates/mewui-layout/`，Windows 窗口截图与执行记录在 `evidence/mewui-layout/`。此前运行中的版本保留在原进程，旧版发布件另存于 `backups/mewui-trial-dac76a5/BPbar.exe`。这些结果覆盖单台真实显示器及两种离屏 DPI；混合 DPI 双屏切换仍待实机验证。

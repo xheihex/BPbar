@@ -51,6 +51,14 @@ internal sealed class PanelHost : IDisposable
             baselineForeground = window.Handle;
         };
         window.DpiChanged += (_, _) => QueuePosition();
+        window.NativeMessage += args =>
+        {
+            const uint WM_DISPLAYCHANGE = 0x007E, WM_SETTINGCHANGE = 0x001A;
+            const int SPI_SETWORKAREA = 0x002F;
+            if (args is Win32NativeMessageEventArgs msg &&
+                (msg.Msg == WM_DISPLAYCHANGE || (msg.Msg == WM_SETTINGCHANGE && msg.WParam == SPI_SETWORKAREA)))
+                QueuePosition();
+        };
         view.SizeChanged += Position;
     }
 
@@ -62,7 +70,7 @@ internal sealed class PanelHost : IDisposable
     private void Position()
     {
         if (window.Handle == 0 || disposed) return;
-        DesktopNative.Position(window, anchor, view.PreferredHeight);
+        DesktopNative.Position(window, anchor, view);
         if (Visible) DesktopNative.RoundCorners(window);
     }
 

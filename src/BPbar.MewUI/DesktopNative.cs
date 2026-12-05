@@ -24,20 +24,29 @@ internal static class DesktopNative
     internal static PixelPoint Center(Window window) => GetWindowRect(window.Handle, out var frame)
         ? new((frame.Left + frame.Right) / 2, (frame.Top + frame.Bottom) / 2) : Cursor;
 
-    internal static void Position(Window window, PixelPoint anchor, double preferredHeight)
+    internal static void Position(Window window, PixelPoint anchor, BatteryView view)
     {
         var monitor = MonitorFromPoint(anchor, 2);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfoW(monitor, ref info)) return;
         double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 ? dpi / 96d : window.DpiScale;
-        var work = info.Work.Rectangle;
-        double width = Math.Min(416, work.Width / scale);
-        double height = Math.Min(preferredHeight, work.Height / scale);
-        var wanted = WindowSize.Fixed(Math.Max(1, width), Math.Max(1, height));
-        if (!wanted.Equals(window.WindowSize)) window.WindowSize = wanted;
-        int pixelsWide = (int)Math.Round(width * scale), pixelsTall = (int)Math.Round(height * scale);
-        var origin = TrayPlacement.Origin(info.Display.Rectangle, work, pixelsWide, pixelsTall, (int)Math.Round(12 * scale));
-        window.MoveToScreenPixels(origin.X, origin.Y);
+        var bounds = PanelBounds(info.Display.Rectangle, info.Work.Rectangle, scale, view.PreferredHeightPixels(scale));
+        var wanted = WindowSize.Fixed(bounds.Width / scale, bounds.Height / scale);
+        window.MoveToScreenPixels(bounds.X, bounds.Y);
+        // Moving between monitors can apply WM_DPICHANGED's suggested rectangle
+        // even when the declarative DIP size is unchanged.
+        if (!wanted.Equals(window.WindowSize) ||
+            LayoutRounding.RoundToPixelInt(window.ClientSize.Width, window.DpiScale) != bounds.Width ||
+            LayoutRounding.RoundToPixelInt(window.ClientSize.Height, window.DpiScale) != bounds.Height)
+            window.WindowSize = wanted;
+    }
+
+    internal static Rectangle PanelBounds(Rectangle display, Rectangle work, double scale, int preferredHeightPixels)
+    {
+        int width = Math.Clamp(LayoutRounding.RoundToPixelInt(416, scale), 1, Math.Max(1, work.Width));
+        int height = Math.Clamp(preferredHeightPixels, 1, TrayPlacement.MaxPanelHeight(display.Height, work.Height));
+        var origin = TrayPlacement.Origin(display, work, width, height, LayoutRounding.RoundToPixelInt(12, scale));
+        return new Rectangle(origin, new System.Drawing.Size(width, height));
     }
 
     internal static void RoundCorners(Window window)

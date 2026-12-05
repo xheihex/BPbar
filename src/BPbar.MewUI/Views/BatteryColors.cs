@@ -40,6 +40,13 @@ internal sealed class BatteryColors
         return Color.FromArgb(percent <= 20 ? 0xffbe3541u : percent <= 40 ? 0xff9d6410u : 0xff187b56u);
     }
 
+    internal Color TrayForeground(int? percent)
+    {
+        if (percent is >= 0 and <= 100) return contrast ? SystemColor(14) : Color.White;
+        return Track.R * .299 + Track.G * .587 + Track.B * .114 > 170
+            ? Color.FromRgb(30, 40, 58) : Color.White;
+    }
+
     private static bool IsSystemDark()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");

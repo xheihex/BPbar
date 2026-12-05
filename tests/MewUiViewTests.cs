@@ -22,12 +22,23 @@ internal static class MewUiViewTests
         string output = Path.GetFullPath(args.Single());
         Directory.CreateDirectory(output);
         Direct2DBackend.Register();
-        using var session = HeadlessSession.Start(new HeadlessOptions
+        using (var session = HeadlessSession.Start(new HeadlessOptions
         {
             Rendering = HeadlessRendering.Offscreen, DefaultFontFamily = "Microsoft YaHei UI"
-        });
-        TestSettings(session, output);
-        TestPanel(session, output);
+        }))
+        {
+            TestSettings(session, output);
+            TestPanel(session, output);
+            MewUiPanelSizeTests.Run(session, Check);
+            MewUiTrayTests.Run(session, output, Check);
+        }
+        using (var scaled = HeadlessSession.Start(new HeadlessOptions
+        {
+            Dpi = 144, Rendering = HeadlessRendering.Offscreen, DefaultFontFamily = "Microsoft YaHei UI"
+        }))
+        {
+            MewUiPanelSizeTests.Run(scaled, Check);
+        }
         Console.WriteLine($"MewUI view assertions: {passed}/{passed} passed.");
         return 0;
     }
@@ -46,7 +57,7 @@ internal static class MewUiViewTests
         return window;
     }
 
-    private static List<T> Find<T>(Element element) where T : Element
+    internal static List<T> Find<T>(Element element) where T : Element
     {
         var matches = new List<T>();
         Visit(element);
@@ -69,7 +80,16 @@ internal static class MewUiViewTests
             Application.Current.SetTheme(Enum.Parse<ThemeVariant>(next.Theme));
             return null;
         }, false, _ => null));
-        var window = session.Run(() => Show(view.Root, 520, 384));
+        var window = session.Run(() =>
+        {
+            var settingsWindow = new Window { Padding = Thickness.Zero, WindowSize = SettingsView.ClientSize, Content = view.Root };
+            settingsWindow.Show();
+            return settingsWindow;
+        });
+        var link = session.Run(() => Find<Button>(view.Root).Single(b => AutomationProperties.GetName(b) == "在浏览器中打开 xheihex/BPbar"));
+        double normalHeight = session.Run(() => window.ClientSize.Height);
+        Check(session.Run(() => normalHeight < 320 && Math.Abs(normalHeight - link.Bounds.Bottom) <= 1),
+            "settings client fits the last repository row without an unused footer");
         var theme = session.Run(() => Find<PreferenceChoice>(view.Root).Single(c => AutomationProperties.GetName(c) == "外观主题"));
         var interval = session.Run(() => Find<TextBox>(view.Root).Single());
         window.SendClick(session.Run(theme.CenterInWindow));
@@ -100,9 +120,16 @@ internal static class MewUiViewTests
         Check(applied.PollSeconds == 120 && session.Run(() =>
             Find<Label>(view.Root).Any(label => label.Text.Contains("3600") && label.IsVisible)),
             "invalid interval leaves 120 active and shows the range");
+        Check(session.Run(() => window.ClientSize.Height > normalHeight &&
+            link.Bounds.Top >= Find<Label>(view.Root).Single(label => label.Text.Contains("3600") && label.IsVisible).Bounds.Bottom &&
+            Math.Abs(window.ClientSize.Height - link.Bounds.Bottom) <= 1),
+            "visible validation feedback grows the client and keeps the repository row below the message");
+        Save(window.CaptureFrame(), output, "settings-validation-dark");
         Enter("15");
         session.AdvanceTime(TimeSpan.FromMilliseconds(300));
         Check(applied.PollSeconds == 15 && writes == 3, "debounced text commits the lower bound");
+        Check(session.Run(() => Math.Abs(window.ClientSize.Height - normalHeight) <= 1),
+            "clearing the validation message restores the compact settings height");
         var minus = session.Run(() => Find<Button>(view.Root).Single(b => AutomationProperties.GetName(b) == "减少刷新秒数"));
         window.SendClick(session.Run(minus.CenterInWindow));
         Check(applied.PollSeconds == 15 && writes == 3, "minus at the lower bound skips a duplicate save");
@@ -112,7 +139,7 @@ internal static class MewUiViewTests
         session.Run(window.Close);
     }
 
-    private static DeviceGroup Group(string name, string address, params int?[] percentages)
+    internal static DeviceGroup Group(string name, string address, params int?[] percentages)
     {
         string[] labels = percentages.Length == 1 ? new[] { "电量" } : new[] { "左耳", "右耳", "充电盒" };
         return new DeviceGroup { Name = name, Address = address, Letter = percentages.Length == 1 ? "B" : "F",

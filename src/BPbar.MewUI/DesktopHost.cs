@@ -169,13 +169,30 @@ internal sealed class DesktopHost : IDisposable
         var window = settingsWindow = new Window
         {
             Title = "BPbar · 设置", Icon = icon, CanMaximize = false,
-            Padding = Thickness.Zero, WindowSize = WindowSize.Fixed(520, 384), Content = settingsView.Root
+            Padding = Thickness.Zero, WindowSize = SettingsView.ClientSize, Content = settingsView.Root
         };
-        void Preview() => Application.Current.Dispatcher.BeginInvoke(() =>
+        var activation = new DispatcherTimer(TimeSpan.FromMilliseconds(80));
+        int attempts = 0;
+        void CheckForeground()
         {
-            if (!disposed && window == settingsWindow && DesktopNative.HasForeground(window) && window.WindowState != WindowState.Minimized)
-                panel.Show(DesktopNative.Center(window), window);
-        });
+            if (disposed || window != settingsWindow) return;
+            if (window.WindowState != WindowState.Minimized && DesktopNative.HasForeground(window))
+            {
+                activation.Stop();
+                if (!panel.Preview)
+                    panel.Show(DesktopNative.Center(window), window);
+            }
+            else if (--attempts <= 0) activation.Stop();
+        }
+        void Preview()
+        {
+            // Windows can grant the foreground after the activation message. Retry
+            // only during the handoff, and check the actual owner before showing.
+            attempts = 24;
+            activation.Start();
+            Application.Current.Dispatcher.BeginInvoke(CheckForeground);
+        }
+        activation.Tick += CheckForeground;
         window.Activated += Preview;
         window.PreviewMouseDown += _ => { if (!panel.Visible && !panel.Preparing) Preview(); };
         window.WindowStateChanged += state =>
@@ -184,8 +201,11 @@ internal sealed class DesktopHost : IDisposable
         };
         window.NativeMessage += message =>
         {
-            if (message is Win32NativeMessageEventArgs native && native.Msg == 0x0003) panel.ReanchorPreview(window);
+            if (message is not Win32NativeMessageEventArgs native) return;
+            if (native.Msg == 0x0003) panel.ReanchorPreview(window);
+            if (native.Msg == 0x001C && native.WParam != 0) Preview(); // WM_ACTIVATEAPP
         };
+        window.ClientSizeChanged += _ => panel.ReanchorPreview(window);
         window.KeyDown += e =>
         {
             if (!e.Handled && e.Key == Key.Escape && !settingsView.IsChoiceOpen) { e.Handled = true; window.Close(); }
@@ -193,6 +213,7 @@ internal sealed class DesktopHost : IDisposable
         window.Closing += _ => settingsView.FlushIntervalEdit();
         window.Closed += () =>
         {
+            activation.Dispose();
             if (panel.Preview) panel.Hide();
             settingsWindow = null; settingsView = null;
         };

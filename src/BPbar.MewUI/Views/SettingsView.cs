@@ -30,6 +30,7 @@ internal sealed class SettingsView
     private Settings current;
     private bool startupEnabled, applying, invalid;
     private string lastError;
+    internal static WindowSize ClientSize => WindowSize.FitContentHeight(520, 384);
     internal Border Root { get; }
     internal bool IsChoiceOpen => theme.IsDropDownOpen || offline.IsDropDownOpen || tray.IsDropDownOpen;
 
@@ -62,9 +63,11 @@ internal sealed class SettingsView
         repoButton = new Button().StyleName("flat-button").Padding(9, 4).CenterHorizontal().Height(32)
             .Content(new StackPanel().Horizontal().Spacing(6).Children(mark, repoName)).OnClick(OpenRepository);
         AutomationProperties.SetName(repoButton, "在浏览器中打开 xheihex/BPbar");
-        Root = new Border().BorderThickness(0).Padding(20).Child(
+        // The 32-DIP link row supplies the space above and below its 16-DIP mark.
+        // Only a visible validation message adds another row under the settings card.
+        Root = new Border().BorderThickness(0).Padding(20, 20, 20, 0).Child(
             new ScrollViewer().Scroll(ScrollMode.Auto, ScrollMode.Disabled).Padding(0).BorderThickness(0)
-                .Content(new StackPanel().Spacing(12).Children(card, error, repoButton.Margin(0, 10, 0, 0))));
+                .Content(new StackPanel().Children(card, error.Margin(0, 12, 0, 0), repoButton)));
         Root.FontFamily = "Microsoft YaHei UI";
         error.IsVisible = false;
         ApplyTheme(current.Theme);

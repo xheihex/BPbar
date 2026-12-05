@@ -11,5 +11,8 @@
     <ProjectReference Include="$(MewUIRoot)/src/MewUI.Headless/MewUI.Headless.csproj" />
     <ProjectReference Include="$(MewUIRoot)/src/MewUI.Backend.Direct2D/MewUI.Backend.Direct2D.csproj" />
     <Compile Include="../src/BPbar.Core/*.cs;../src/BPbar.MewUI/Views/*.cs;MewUiViewTests.cs" />
+    <Compile Include="../src/BPbar.WinUI/Desktop/TrayPlacement.cs;../src/BPbar.MewUI/DesktopNative.cs;MewUiPanelSizeTests.cs" />
+    <Compile Include="../src/BPbar.MewUI/TrayIconImage.cs;MewUiTrayTests.cs" />
+    <None Include="../docs/ui-design/prototype.png" Link="prototype.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
