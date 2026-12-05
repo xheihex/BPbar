@@ -13,6 +13,7 @@
     <Compile Include="../src/BPbar.Core/*.cs;../src/BPbar.MewUI/Views/*.cs;MewUiViewTests.cs" />
     <Compile Include="../src/BPbar.WinUI/Desktop/TrayPlacement.cs;../src/BPbar.MewUI/DesktopNative.cs;MewUiPanelSizeTests.cs" />
     <Compile Include="../src/BPbar.MewUI/TrayIconImage.cs;MewUiTrayTests.cs" />
+    <Compile Include="../src/BPbar.WinUI/Desktop/PanelInputMonitor.cs" />
     <None Include="../docs/ui-design/prototype.png" Link="prototype.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

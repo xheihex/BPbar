@@ -68,7 +68,7 @@ internal sealed class TrayApplication : IDisposable
         });
     }
 
-    private TrayMenu CreateMenu() => new(ShowPanel, monitor.Refresh, ShowSettings, OpenFolder, Exit);
+    private TrayMenu CreateMenu() => new(monitor.Refresh, ShowSettings, OpenFolder, Exit);
 
     private static void OpenFolder()
     {

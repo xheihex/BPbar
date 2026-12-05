@@ -9,10 +9,9 @@ public sealed partial class TrayMenu : UserControl
 {
     private Action pendingCommand;
 
-    internal TrayMenu(Action showPanel, Action refresh, Action settings, Action openFolder, Action exit)
+    internal TrayMenu(Action refresh, Action settings, Action openFolder, Action exit)
     {
         InitializeComponent();
-        Bind(PanelItem, showPanel);
         Bind(RefreshItem, refresh);
         Bind(SettingsItem, settings);
         Bind(FolderItem, openFolder);

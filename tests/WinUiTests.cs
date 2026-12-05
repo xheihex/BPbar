@@ -529,10 +529,10 @@ internal sealed class WinUiTests : App
             await Settle();
             var items = menu.Flyout.Items.OfType<MenuFlyoutItem>().ToArray();
             Check(menu.Flyout.IsOpen && !host.AppWindow.IsShownInSwitchers && settings.AppWindow.IsVisible &&
-                  items.Select(item => item.Text).SequenceEqual(new[] { "显示电量面板", "立即刷新", "设置", "打开程序文件夹", "退出" }) &&
-                  items.All(item => item.ActualHeight >= 36), theme + " native tray menu opens with five full rows while settings remain open");
+                  items.Select(item => item.Text).SequenceEqual(new[] { "立即刷新", "设置", "打开程序文件夹", "退出" }) &&
+                  items.All(item => item.ActualHeight >= 36), theme + " native tray menu opens with four full rows while settings remain open");
             await SavePreview(OpenPopup(menu).Child, "menu-" + theme.ToLowerInvariant(), 100);
-            ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(items[1]).GetPattern(PatternInterface.Invoke)).Invoke();
+            ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(items[0]).GetPattern(PatternInterface.Invoke)).Invoke();
             await Settle();
             Check(commands == 1 && !menu.Flyout.IsOpen && !host.AppWindow.IsVisible,
                 theme + " tray command executes and the temporary host closes");
@@ -616,7 +616,7 @@ internal sealed class WinUiTests : App
         public void Press(IntPtr window) => onPress?.Invoke(window);
     }
 
-    private static TrayMenu MakeMenu(Action refresh) => new(() => { }, refresh, () => { }, () => { }, () => { });
+    private static TrayMenu MakeMenu(Action refresh) => new(refresh, () => { }, () => { }, () => { });
 
     private static Snapshot Sample() => new()
     {

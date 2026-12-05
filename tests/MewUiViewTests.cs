@@ -21,6 +21,7 @@ internal static class MewUiViewTests
     {
         string output = Path.GetFullPath(args.Single());
         Directory.CreateDirectory(output);
+        TestMenuOwnership();
         Direct2DBackend.Register();
         using (var session = HeadlessSession.Start(new HeadlessOptions
         {
@@ -48,6 +49,17 @@ internal static class MewUiViewTests
         if (!condition) throw new InvalidOperationException(scenario);
         passed++;
         Console.WriteLine("PASS " + scenario);
+    }
+
+    private static void TestMenuOwnership()
+    {
+        using var taskbarOwner = new System.Windows.Forms.Form();
+        using var panel = new System.Windows.Forms.Form { Owner = taskbarOwner };
+        using var menu = new System.Windows.Forms.Form { Owner = panel };
+        using var sibling = new System.Windows.Forms.Form { Owner = taskbarOwner };
+        var input = new BPbar.WinUI.PanelInputMonitor();
+        Check(input.IsOwnedBy(menu.Handle, panel.Handle), "a popup click belongs to its panel despite the hidden taskbar owner");
+        Check(!input.IsOwnedBy(sibling.Handle, panel.Handle), "sharing the taskbar owner does not make another window a panel click");
     }
 
     private static Window Show(UIElement root, double width, double height)

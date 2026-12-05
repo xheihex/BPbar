@@ -17,7 +17,7 @@ internal sealed class DesktopHost : IDisposable
     private readonly PanelHost panel;
     private readonly DispatcherTimer poll, connections;
     private readonly IconSource icon = IconSource.FromResource<DesktopHost>("BPbar.app.ico");
-    private readonly Command show = new("bpbar.panel", "显示电量面板"), refresh = new("bpbar.refresh", "立即刷新"),
+    private readonly Command refresh = new("bpbar.refresh", "立即刷新"),
         configure = new("bpbar.settings", "设置"), folder = new("bpbar.folder", "打开程序文件夹"), exit = new("bpbar.exit", "退出");
     private Window settingsWindow;
     private SettingsView settingsView;
@@ -62,17 +62,12 @@ internal sealed class DesktopHost : IDisposable
     internal void Start(EventWaitHandle showEvent, EventWaitHandle settingsEvent, bool background, bool openSettings, bool smoke)
     {
         var commands = Application.Current.Commands;
-        commands.Register(show, ShowPanel);
-        commands.Register(refresh, Refresh, () => monitor?.IsRefreshing != true);
-        commands.Register(configure, ShowSettings);
-        commands.Register(folder, () =>
-        {
-            var launch = new ProcessStartInfo("explorer.exe");
-            launch.ArgumentList.Add(Files.AppDir);
-            Process.Start(launch)?.Dispose();
-        });
-        commands.Register(exit, Exit);
         var dispatcher = Application.Current.Dispatcher;
+        // Complete menu dismissal before transferring focus or closing its owner.
+        commands.Register(refresh, () => dispatcher.BeginInvoke(Refresh), () => monitor?.IsRefreshing != true);
+        commands.Register(configure, () => dispatcher.BeginInvoke(ShowSettings));
+        commands.Register(folder, () => dispatcher.BeginInvoke(OpenFolder));
+        commands.Register(exit, () => dispatcher.BeginInvoke(Exit));
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => dispatcher.BeginInvoke(() => { if (!disposed) ShowPanel(); }), null, -1, false);
         settingsWait = ThreadPool.RegisterWaitForSingleObject(settingsEvent, (_, _) => dispatcher.BeginInvoke(() => { if (!disposed) ShowSettings(); }), null, -1, false);
 
@@ -88,12 +83,24 @@ internal sealed class DesktopHost : IDisposable
     private ContextMenu CreateMenu()
     {
         var menu = new ContextMenu { MinWidth = 284, ItemHeight = 36 };
-        menu.AddItem(show); menu.AddItem(refresh); menu.AddItem(configure);
+        menu.AddItem(refresh); menu.AddItem(configure);
         menu.AddSeparator(); menu.AddItem(folder); menu.AddSeparator(); menu.AddItem(exit);
         return menu;
     }
 
     private void ShowPanel() => panel.Show(DesktopNative.Cursor);
+    private static void OpenFolder()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(Files.AppDir) { UseShellExecute = true, Verb = "open" })?.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            DesktopNative.ShowError("无法打开程序文件夹：" + e.Message);
+        }
+    }
+
     private void Refresh()
     {
         if (demo == null) monitor.Refresh();

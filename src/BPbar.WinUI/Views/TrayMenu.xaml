@@ -5,7 +5,6 @@
     <UserControl.ContextFlyout>
         <MenuFlyout x:Name="Actions" ShouldConstrainToRootBounds="False"
                     MenuFlyoutPresenterStyle="{StaticResource TrayMenuSurface}">
-            <MenuFlyoutItem x:Name="PanelItem" Text="显示电量面板" Style="{StaticResource TrayMenuItem}" />
             <MenuFlyoutItem x:Name="RefreshItem" Text="立即刷新" Style="{StaticResource TrayMenuItem}" />
             <MenuFlyoutItem x:Name="SettingsItem" Text="设置" Style="{StaticResource TrayMenuItem}" />
             <MenuFlyoutSeparator />

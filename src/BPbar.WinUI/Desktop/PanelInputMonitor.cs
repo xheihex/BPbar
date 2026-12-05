@@ -14,7 +14,7 @@ internal interface IPanelInputMonitor
 
 internal sealed class PanelInputMonitor : IPanelInputMonitor
 {
-    private const uint SystemForeground = 0x0003, OutOfContext = 0, RootOwner = 3;
+    private const uint SystemForeground = 0x0003, OutOfContext = 0, Root = 2, Owner = 4;
     private const int LowLevelMouse = 14;
     private const int LeftDown = 0x0201, RightDown = 0x0204, MiddleDown = 0x0207, ExtraButtonDown = 0x020B;
 
@@ -32,8 +32,14 @@ internal sealed class PanelInputMonitor : IPanelInputMonitor
 
     public IntPtr Foreground => GetForegroundWindow();
 
-    public bool IsOwnedBy(IntPtr target, IntPtr owner) =>
-        target != IntPtr.Zero && (target == owner || GetAncestor(target, RootOwner) == owner);
+    public bool IsOwnedBy(IntPtr target, IntPtr owner)
+    {
+        // The panel itself has a hidden taskbar owner. Its menu belongs to the
+        // panel even though a root-owner lookup goes one window further.
+        for (var window = GetAncestor(target, Root); window != IntPtr.Zero; window = GetWindow(window, Owner))
+            if (window == owner) return true;
+        return false;
+    }
 
     public void Start(Action foregroundChanged, Action<IntPtr> pointerPressed)
     {
@@ -106,6 +112,8 @@ internal sealed class PanelInputMonitor : IPanelInputMonitor
     private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(ScreenPoint point);
 }
