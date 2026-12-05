@@ -24,8 +24,8 @@ internal static class CoreTests
 
     private static Snapshot EarbudSample(HuaweiBatteryResult sample)
     {
-        var group = new DeviceGroup { Address = "001122334455", Name = "测试耳机", Letter = "F", Audio = true,
-            ComputerConnected = sample.Connected, Values = Reader.ComposeEarbuds(sample) };
+        var group = Reader.EarbudGroup(new KnownDevice { Address = "001122334455", Name = "测试耳机", Earbuds = true },
+            sample, _ => throw new InvalidOperationException("Unexpected Windows fallback"));
         return new Snapshot { Devices = new[] { group }, Values = group.Values };
     }
     private static void CheckConnectionRead()
@@ -318,7 +318,10 @@ internal static class CoreTests
             var onlyCase=EarbudSample(new HuaweiBatteryResult { Connected=true,LeftAvailable=false,RightAvailable=false,Case=100 });
             Check(!DisplayModel.Groups(onlyCase)[0].Connected && DisplayModel.VisibleGroups(onlyCase,new Settings { HideDisconnected=true, Devices=new[] { new KnownDevice { Address="001122334455", Name="测试耳机", Earbuds=true } } }).Length==0,"case observation cannot keep an offline pair visible in hide mode");
             var unknown=EarbudSample(new HuaweiBatteryResult { Connected=true,Aggregate=60 });
-            Check(!unknown.Values[0].ConnectionKnown && DisplayModel.Groups(unknown)[0].ConnectionText=="已连接" && DisplayModel.OverallPercent(unknown)==null,"the computer link remains connected even when individual readings are unknown");
+            Check(!unknown.Values[0].ConnectionKnown && !unknown.Values[1].ConnectionKnown &&
+                unknown.Devices[0].HeadsetBattery.Name == "耳机电量" && DisplayModel.OverallPercent(unknown)==60,
+                "a Huawei aggregate supplies the headset value without assigning it to either ear");
+            CheckSystemEarbudFallback();
             CheckPreferences();
             CheckDeviceHistory();
             CheckStaleConnection();
@@ -331,5 +334,31 @@ internal static class CoreTests
             Console.Error.WriteLine(e);
             return 1;
         }
+    }
+
+    private static void CheckSystemEarbudFallback()
+    {
+        var device = new KnownDevice { Address = "001122334455", Name = "测试耳机", Earbuds = true, LastCase = 63 };
+        var settings = new Settings { Devices = [device], HideDisconnected = true };
+        var sample = new HuaweiBatteryResult { Connected = true, ConnectionKnown = true, Status = "电量通道暂不可用" };
+        var fallback = Reader.EarbudGroup(device, sample, address => address == device.Address ? 20 : null);
+        var keyboard = DisplayModel.Groups(Sample(null, null, null, 90, false, true))[1];
+        keyboard.Address = "001122334466";
+        var snapshot = Reader.CommitRead(settings, [fallback, keyboard]);
+        Check(fallback.CardReadings.Select(v => v.Percent).SequenceEqual(new int?[] {20, 63}) &&
+            fallback.CardReadings[0].Name == "耳机电量（系统）" && fallback.Values.Take(2).All(v => !v.ConnectionKnown && v.Percent == null),
+            "during RFCOMM backoff, display the Windows value and cached case separately without guessing a side");
+        Check(fallback.TrayPercent == 20 && DisplayModel.OverallPercent(snapshot) == 20 &&
+            DisplayModel.VisibleGroups(snapshot, settings).Contains(fallback), "online headset fallback participates in both tray modes alongside a 90% keyboard");
+        Check(Reader.EarbudGroup(device, sample, _ => 0).TrayPercent == 0 &&
+            Reader.EarbudGroup(device, sample, _ => null).TrayPercent == null, "system zero is valid, a missing reading never becomes a percentage");
+        var firstRead = Reader.CommitRead(new Settings(), [Reader.EarbudGroup(device, sample, _ => 20)]);
+        Check(firstRead.Devices.Length == 1 && DisplayModel.HasAnyBattery(firstRead) && firstRead.Values.Length == 3 &&
+            firstRead.Values.All(v => v.Percent == null), "a system-only first sighting qualifies for history and diagnostics while raw component slots stay empty");
+        sample.Connected = false;
+        Check(EarbudSample(sample).Devices[0].TrayPercent == null, "an offline headset cannot reuse the Windows fallback");
+        var fresh = EarbudSample(new HuaweiBatteryResult { Connected = true, RightAvailable = true, Right = 27, LeftAvailable = false, Aggregate = 30 });
+        Check(fresh.Devices[0].CardReadings[1].Percent == 27 && fresh.Devices[0].HeadsetBattery == null &&
+            DisplayModel.OverallPercent(fresh) == 27, "fresh right-only details supersede the whole-headset value");
     }
 }

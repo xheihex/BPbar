@@ -27,7 +27,7 @@ namespace BPbar
                     Settings settings = JsonFiles.ReadSettings();
                     Snapshot snapshot = Reader.Read(settings);
                     JsonFiles.SaveSnapshot(snapshot);
-                    return snapshot.Values.Any(DisplayModel.HasLiveBattery) ? 0 : 2;
+                    return DisplayModel.HasAnyBattery(snapshot) ? 0 : 2;
                 }
 
                 bool created, openSettings = args.Contains("--settings");

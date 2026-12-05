@@ -183,6 +183,17 @@ internal static class MewUiViewTests
         }
         Update(devices, "Dark", false);
         Save(window.CaptureFrame(), output, "panel-dark");
+        var headset = devices[0];
+        var fallback = Reader.EarbudGroup(new KnownDevice { Name = headset.Name, Address = headset.Address, Earbuds = true },
+            new HuaweiBatteryResult { Connected = true, Case = 63 }, _ => 20);
+        Update([fallback, devices[1]], "Dark", false);
+        Check(view.PreferredHeight == height && session.Run(() => Find<Label>(view.Root).Any(l => l.Text == "耳机电量（系统）") &&
+            Find<ProgressBar>(view.Root).Count(b => b.Value == 20) == 2),
+            "system headset reading is labeled and rendered on the original multi-unit card");
+        Save(window.CaptureFrame(), output, "panel-earbud-system");
+        Update(devices, "Dark", false);
+        Check(view.PreferredHeight == height && session.Run(() => !Find<Label>(view.Root).Any(l => l.Text == "耳机电量（系统）") &&
+            Find<ProgressBar>(view.Root).Any(b => b.Value == 38)), "the same card returns to the per-ear layout after a detailed read");
         var bar = session.Run(() => Find<ProgressBar>(view.Root).Single(b => b.Value == 20));
         devices[1].Values[0].Percent = 100;
         Update(devices, "Dark", true);

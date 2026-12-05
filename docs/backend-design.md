@@ -9,6 +9,7 @@ MewUI 和 WinUI 将同一份 C# 监控代码编译进各自的 Windows 程序。
 3. 一个新的电脑连接最多读取三次，第二、三次分别等待 2、4 秒。已取得所需数据、设备明确报告功能不可用、链路断开或取消时提前结束。RFCOMM 常规失败按 2、4、8、10 分钟退避。所有设备本轮 I/O 完成后再复查电脑链路，避免较慢的并行读取把离线设备的旧结果带入列表。[限次读取](../src/BPbar.Core/ConnectionBatteryRead.cs)
 4. 首个有效的 0–100% 读数、确认的电脑连接和 Windows 显示名称共同建立历史。地址是身份键，两个同名设备可分别入列。历史持有入列时的名称、单电量或分耳结构、音频类型及最近的盒电量。已有设备缺失读数仍保留记录。删除后需重新满足入列条件，再采用当时的 Windows 名称。[历史提交](../src/BPbar.Core/Reader.cs) · [数据结构](../src/BPbar.Core/Snapshot.cs)
 
+FreeClip 专用通道退避时，旧实现没有尝试该设备的 Windows 电量属性，整机仍连接也会丢失托盘读数。现在保留三项原始分耳、充电盒数据，并在设备组的可选字段 `HeadsetBattery` 中单独保存本次可用的整体读数。两耳可用性均未知时，优先使用 Huawei 响应中的整体电量，其次通过已连接地址对应的 Windows 设备容器读取系统电量属性。系统值可能来自缓存，时间戳表示本次读取属性的时间。明确报告两耳不可用、连接中断或最终链路复查失败时，均排除整体读数。该路径仅访问本机现有属性，原 RFCOMM 查询退避保持有效。旧快照缺少该字段时仍按原有分项展示。
 当前枚举范围由 Windows 经典蓝牙 API 决定。仅通过 Bluetooth Low Energy 广播、GATT Battery Service 或其他厂商私有协议提供电量的设备，仍需要相应的枚举和读取适配。Windows 设备属性可能是系统缓存，不能据此推断分耳实时在线。[Microsoft 的设备枚举说明](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothfindfirstdevice)
 
 对 BLE-only 设备，后续可验证 Windows 已配对的 AssociationEndpoint 是否同时提供稳定设备身份、匹配的 PnP 容器与明确为真的 `System.Devices.Aep.IsConnected`，再按容器读取 Windows 已有电量属性，并在提交前复查同一端点的链路。验证样例应覆盖同名、双模、断开后系统保留旧电量，以及重新连接的设备。PnP 节点在场、已配对和广播可连接均不能单独证明本机连接。本次只读检查了本机 14 个蓝牙类 PnP 节点，其中没有 BTHLE 外设节点可做实机对照。[Windows 设备属性](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/device-information-properties) · [已配对 BLE 枚举选择器](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.getdeviceselectorfrompairingstate)
@@ -21,7 +22,7 @@ MewUI 和 WinUI 将同一份 C# 监控代码编译进各自的 Windows 程序。
 | `Snapshot.Devices[]` | 本次已入列设备的显示顺序和当前状态。`Snapshot.Values[]` 同时提供平铺的诊断读数。旧四列快照有专用读取适配。 |
 | `DeviceGroup.ComputerConnected` | 电脑链路为已连接、已断开或未知。开始刷新前从历史生成占位卡时标记未知。 |
 | `DeviceValue` | 对应一个分项。仅连接已确认并且百分比有效时展示数值。耳机左右耳独立判定；充电盒在整机在线且本轮未上报时可沿用最近的有效盒读数。 |
-| `TrayPercent` | 单电量设备取其有效读数；分耳设备只取在线左右耳有效值的最低值。托盘跨组再取最低值。全部缺失时返回 `null`。 |
+| `TrayPercent` | 单电量设备取其有效读数；分耳已有报告时取在线左右耳有效值的最低值；分耳未知且整机仍连接时允许本次取得的整体读数。托盘跨组再取最低值。全部缺失时返回 `null`。 |
 | `ReconnectFeedback` | 按地址保存进行中、已连接或失败反馈。每次失败只分配给一次真实打开，后续同屏刷新持续可读。 |
 
 首次刷新完成前按已保存历史建立占位卡。无历史时没有设备卡片。隐藏断联设备只改变投影，切回变灰立即重新显示。分耳状态未知的已入列设备保持可见，缺失分项展示「未连接」。只有可见的离线卡片允许删除，执行时再次取 Windows 连接状态；返回未知或已连接均取消删除并补刷。清除历史和重连反馈的操作只修改本地数据。[显示模型](../src/BPbar.Core/DisplayModel.cs) · [重连反馈](../src/BPbar.Core/ReconnectFeedback.cs)

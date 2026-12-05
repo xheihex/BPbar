@@ -33,7 +33,7 @@ internal static class Program
             {
                 var snapshot = Reader.Read(JsonFiles.ReadSettings());
                 JsonFiles.SaveSnapshot(snapshot);
-                return snapshot.Values.Any(v => DisplayModel.HasLiveBattery(v)) ? 0 : 2;
+                return DisplayModel.HasAnyBattery(snapshot) ? 0 : 2;
             }
 
             using var mutex = new Mutex(true, demo ? null : Instance, out bool first);

@@ -41,10 +41,7 @@ namespace BPbar
                                     result => result != null && result.LeftAvailable.HasValue && result.RightAvailable.HasValue,
                                     () => BluetoothConnection.Read(device.Address, out _), token).ConfigureAwait(false)
                                 : HuaweiBattery.Query(device.Address, 6500);
-                            if (h == null || !h.Connected) return Unavailable(identity, h?.ConnectionKnown == true ? false : null, h?.Status);
-                            return new DeviceGroup { Address = identity.Address, Name = identity.Name, Letter = "F",
-                                Audio = true, ComputerConnected = true,
-                                Values = ComposeEarbuds(h) };
+                            return EarbudGroup(identity, h, address => NativeKeyboardBattery.ReadPnpBattery(BluetoothCatalog.FindContainer(address)));
                         }
 
                         // The standard Windows container battery property is tried for every device.
@@ -88,7 +85,7 @@ namespace BPbar
             var groups = new Dictionary<string, DeviceGroup>(StringComparer.OrdinalIgnoreCase);
             foreach (var group in samples)
             {
-                bool live = group.HasComputerLink && group.Values.Any(DisplayModel.HasLiveBattery);
+                bool live = group.HasComputerLink && group.CardReadings.Any(DisplayModel.HasLiveBattery);
                 if (!history.TryGetValue(group.Address, out var known))
                 {
                     if (!live || String.IsNullOrWhiteSpace(group.Name)) continue;
@@ -142,6 +139,27 @@ namespace BPbar
                     ObservedUtc = sample.Connected && sample.Case.HasValue ? sample.ObservedUtc : null,
                     Source = "Huawei RFCOMM · 设备最近报告值", Status = sample.Status }
             };
+        }
+
+        internal static DeviceGroup EarbudGroup(KnownDevice device, HuaweiBatteryResult sample, Func<string, int?> readSystem)
+        {
+            if (sample == null || !sample.Connected)
+                return Unavailable(device, sample?.ConnectionKnown == true ? false : null, sample?.Status);
+
+            var group = new DeviceGroup { Address = device.Address, Name = device.Name, Letter = "F",
+                Audio = true, ComputerConnected = true, Values = ComposeEarbuds(sample) };
+            if (sample.LeftAvailable.HasValue || sample.RightAvailable.HasValue) return group;
+
+            bool fromDevice = sample.Aggregate is >= 0 and <= 100;
+            int? percent = fromDevice ? sample.Aggregate : readSystem(device.Address);
+            if (percent is >= 0 and <= 100)
+                group.HeadsetBattery = new DeviceValue {
+                    Name = fromDevice ? "耳机电量" : "耳机电量（系统）", Percent = percent, Connected = true,
+                    ObservedUtc = fromDevice ? sample.ObservedUtc : DateTime.UtcNow,
+                    Source = fromDevice ? "Huawei RFCOMM · 汇总" : "Windows 设备电量（可能为系统缓存）",
+                    Status = sample.Status
+                };
+            return group;
         }
         public static Snapshot Failure(Settings settings, string error)
         {

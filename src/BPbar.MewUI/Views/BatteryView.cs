@@ -71,7 +71,7 @@ internal sealed class BatteryView
             bool existing = entries.TryGetValue(key, out card);
             if (!existing)
             {
-                card = new BatteryCard(group, reconnect, remove);
+                card = new BatteryCard(group.Values.Length, reconnect, remove);
                 entries.Add(key, card);
                 cards.Add(card.Root);
             }
@@ -130,17 +130,16 @@ internal sealed class BatteryCard
     internal Border Root { get; }
     internal int Count => readings.Length;
 
-    internal BatteryCard(DeviceGroup group, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
+    internal BatteryCard(int count, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
     {
-        this.group = group;
-        bool multi = group.Values.Length > 1;
+        bool multi = count > 1;
         this.reconnect = BatteryView.ActionButton("重新连接", () => reconnect(this.group)).FontSize(11).Padding(6, 1).Height(26);
         this.remove = BatteryView.ActionButton("删除", () => remove(this.group)).FontSize(11).Padding(6, 1).Height(26);
         var header = new Grid().Columns("*,Auto").Spacing(6).Children(name,
             new StackPanel().Horizontal().Spacing(4).CenterVertical().Column(1)
                 .Children(failure, this.reconnect, this.remove));
-        var columns = new UniformGrid().Rows(1).Columns(group.Values.Length).Spacing(12);
-        readings = group.Values.Select(_ => new Reading(multi)).ToArray();
+        var columns = new UniformGrid().Rows(1).Spacing(12);
+        readings = Enumerable.Range(0, count).Select(_ => new Reading(multi)).ToArray();
         foreach (var reading in readings) columns.Add(reading.Root);
         Root = new Border().Height(multi ? 120 : 97).Padding(14, 9).CornerRadius(10).BorderThickness(1)
             .Child(new Grid().Rows("28,*").Spacing(3).Children(header, columns.Row(1)));
@@ -153,6 +152,8 @@ internal sealed class BatteryCard
         fade.Stop();
         Root.Opacity = 1;
         Root.IsHitTestVisible = true;
+        bool aggregate = next.ShowsHeadsetBattery;
+        bool sameLayout = group?.ShowsHeadsetBattery == aggregate;
         group = next;
         Root.Background = colors.Card;
         Root.BorderBrush = colors.Outline;
@@ -165,7 +166,11 @@ internal sealed class BatteryCard
         reconnect.IsEnabled = remove.IsEnabled = !refreshing && status != ReconnectStatus.Connecting;
         ((TextBlock)reconnect.Content).Text = status == ReconnectStatus.Connecting ? "连接中…" : "重新连接";
         for (int i = 0; i < readings.Length; i++)
-            readings[i].Update(next.Values[i], colors, animate);
+        {
+            readings[i].Root.IsVisible = !aggregate || i != 1;
+            readings[i].Update(aggregate && i == 0 ? next.HeadsetBattery : next.Values[i],
+                colors, animate && (i >= 2 || sameLayout));
+        }
     }
 
     internal void FadeOut(Action completed)

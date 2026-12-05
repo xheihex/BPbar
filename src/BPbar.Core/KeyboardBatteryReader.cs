@@ -126,7 +126,7 @@ namespace BPbar
         { return (address ?? "").Replace(":", "").Replace("-", "").Trim().ToUpperInvariant(); }
 
 
-        static int? ReadPnpBattery(Guid container)
+        internal static int? ReadPnpBattery(Guid container)
         {
             if (container == Guid.Empty) return null;
             IntPtr set = SetupDiGetClassDevs(IntPtr.Zero, null, IntPtr.Zero, 6);

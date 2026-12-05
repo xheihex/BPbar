@@ -44,7 +44,11 @@ public sealed partial class DeviceCard : UserControl
         KeyboardReading.Visibility = earbuds ? Visibility.Collapsed : Visibility.Visible;
         if (earbuds)
         {
-            LeftEarbud.Update(group.Values[0], pending);
+            var first = group.ShowsHeadsetBattery ? group.HeadsetBattery : group.Values[0];
+            LeftEarbud.Label = first.Name;
+            LeftEarbud.Update(first, pending);
+            Grid.SetColumnSpan(LeftEarbud, group.ShowsHeadsetBattery ? 2 : 1);
+            RightEarbud.Visibility = group.ShowsHeadsetBattery ? Visibility.Collapsed : Visibility.Visible;
             RightEarbud.Update(group.Values[1], pending);
             ChargingCase.Update(group.Values[2], pending);
         }

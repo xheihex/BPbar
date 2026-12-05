@@ -8,12 +8,19 @@ namespace BPbar
     {
         public string Name, Letter, Address;
         public DeviceValue[] Values;
+        public DeviceValue HeadsetBattery;
         public bool? ComputerConnected;
         public bool Audio;
+        // A whole-headset reading is usable only while the PC link is confirmed
+        // and the device hasn't reported either ear's availability.
+        internal bool ShowsHeadsetBattery => Letter == "F" && ComputerConnected == true &&
+            HeadsetBattery != null && DisplayModel.HasLiveBattery(HeadsetBattery) &&
+            !Values[0].ConnectionKnown && !Values[1].ConnectionKnown;
+        internal DeviceValue[] CardReadings => ShowsHeadsetBattery ? [HeadsetBattery, Values[2]] : Values;
         public bool Connected
         {
             // A reported case percentage alone must not make two unavailable earbuds live.
-            get { return Values.Take(Letter == "F" ? 2 : Values.Length).Any(v => v.Connected && v.ConnectionKnown); }
+            get { return ShowsHeadsetBattery || Values.Take(Letter == "F" ? 2 : Values.Length).Any(v => v.Connected && v.ConnectionKnown); }
         }
         public bool ConnectionKnown { get { return Values.Take(Letter == "F" ? 2 : Values.Length).All(v => v.ConnectionKnown); } }
         public bool HasComputerLink { get { return ComputerConnected ?? Values.Any(v=>v.Connected && v.ConnectionKnown); } }
@@ -23,7 +30,8 @@ namespace BPbar
             get { return HasComputerLink ? "已连接" : "未连接"; }
         }
         // The charging case is deliberately excluded from the earbud tray minimum.
-        public int? TrayPercent { get { return DisplayModel.Minimum(Values.Take(Letter == "F" ? 2 : 1).Where(v => v.Connected && v.ConnectionKnown).Select(v => v.Percent)); } }
+        public int? TrayPercent => ShowsHeadsetBattery ? HeadsetBattery.Percent :
+            DisplayModel.Minimum(Values.Take(Letter == "F" ? 2 : 1).Where(v => v.Connected && v.ConnectionKnown).Select(v => v.Percent));
     }
 
     internal static class DisplayModel
@@ -65,6 +73,9 @@ namespace BPbar
         public static int? OverallPercent(Snapshot snapshot)
         { return Minimum(Groups(snapshot).Where(g => g.Connected).Select(g => g.TrayPercent)); }
 
+        public static bool HasAnyBattery(Snapshot snapshot) =>
+            Groups(snapshot).Any(group => group.CardReadings.Any(HasLiveBattery));
+
         public static string Percent(int? value)
         { return value.HasValue && value >= 0 && value <= 100 ? value + "%" : "—"; }
 
@@ -77,7 +88,7 @@ namespace BPbar
         public static string Tooltip(DeviceGroup group)
         {
             return group.Name + " · " + group.ConnectionText + "\n" +
-                String.Join(" / ", group.Values.Select(v => v.Name + " " + BatteryText(v)));
+                String.Join(" / ", group.CardReadings.Select(v => v.Name + " " + BatteryText(v)));
         }
     }
 }
