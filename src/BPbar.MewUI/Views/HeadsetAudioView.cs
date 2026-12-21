@@ -21,7 +21,6 @@ internal sealed class HeadsetAudioView
         .CenterHorizontal().CenterVertical().Margin(0, 0, 0, 4);
     private readonly Border badge;
     private readonly Button button;
-    private readonly TextBlock tooltip = new();
     internal Grid Root { get; }
 
     internal HeadsetAudioView(AudioFlow flow, bool multi, Action click)
@@ -35,7 +34,6 @@ internal sealed class HeadsetAudioView
             .Right().Bottom().Margin(0, 0, 3, 3).Child(symbol);
         button = new Button().Padding(0).MinWidth(0).MinHeight(0).CornerRadius(7).BorderThickness(1)
             .Content(new Grid().Children(icon, badge)).OnClick(click);
-        button.ToolTip = tooltip;
         Root = new Grid().Rows("18,*").Spacing(multi ? 4 : 0).Children(caption, button.Row(1));
     }
 
@@ -78,7 +76,6 @@ internal sealed class HeadsetAudioView
         };
         if (refresh && !working) description += "，点击仅刷新状态";
         symbol.Text = mark;
-        tooltip.Text = caption.Text + " · " + description;
-        AutomationProperties.SetName(button, group.Name + "，" + tooltip.Text);
+        AutomationProperties.SetName(button, group.Name + "，" + caption.Text + " · " + description);
     }
 }

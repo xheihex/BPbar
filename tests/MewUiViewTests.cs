@@ -32,7 +32,7 @@ internal static class MewUiViewTests
             TestSettings(session, output);
             TestPanel(session, output);
             TestOfflineButtons(session, output);
-            TestAudioSession(session);
+            TestAudioSession(session, output);
             MewUiPanelSizeTests.Run(session, Check);
             MewUiTrayTests.Run(session, output, Check);
         }
@@ -354,7 +354,7 @@ internal static class MewUiViewTests
         }
     }
 
-    private static void TestAudioSession(HeadlessSession session)
+    private static void TestAudioSession(HeadlessSession session, string output = null)
     {
         var demo = new DemoSession();
         var headset = demo.Snapshot.Devices[0];
@@ -383,6 +383,37 @@ internal static class MewUiViewTests
             "same-name single and multi headsets have independent buttons, speaker has none");
         var mic = buttons.Single(b => AutomationProperties.GetName(b).Contains("默认输入"));
         var sound = buttons.Single(b => AutomationProperties.GetName(b).Contains("默认输出"));
+        void Hover(Button button, string label, string action, string file)
+        {
+            window.SendMouseMove(new Point(6, 6));
+            session.AdvanceTime(TimeSpan.FromMilliseconds(350));
+            var before = window.CaptureFrame();
+            var bounds = session.Run(() => button.Bounds);
+            window.SendMouseMove(session.Run(button.CenterInWindow));
+            session.AdvanceTime(TimeSpan.FromSeconds(2));
+            var after = window.CaptureFrame();
+            if (output != null) Save(after, output, file);
+            // Headless tooltips render on the owner surface. Only the button may repaint.
+            bool outside = false;
+            for (int y = 0; y < after.Height && !outside; y++)
+                for (int x = 0; x < after.Width && !outside; x++)
+                    if (before.GetPixel(x, y) != after.GetPixel(x, y))
+                        outside = x < bounds.Left * after.DpiScale - 1 || x > bounds.Right * after.DpiScale + 1 ||
+                            y < bounds.Top * after.DpiScale - 1 || y > bounds.Bottom * after.DpiScale + 1;
+            Check(!outside && session.Run(() => button.IsMouseOver && button.ToolTip == null &&
+                AutomationProperties.GetName(button) == headset.Name + "，" + label + " · " + action),
+                $"{file}: two seconds of hover without a popup, accessible name and action intact");
+        }
+        Hover(mic, "麦克风", "可用，点击设为默认输入", "hover-input");
+        Hover(sound, "音频", "可用，点击设为默认输出", "hover-output");
+        // The other headset's gray microphone is also in the tab order.
+        for (int i = 0; i < buttons.Length && !session.Run(() => mic.IsFocused); i++)
+            window.SendKeyPress(Key.Tab);
+        Check(session.Run(() => mic.IsFocused), "Tab focuses the headset microphone");
+        window.SendKeyPress(Key.Tab);
+        Check(session.Run(() => sound.IsFocused), "Tab moves focus to headset audio");
+        window.SendKeyPress(Key.Tab, ModifierKeys.Shift);
+        Check(session.Run(() => mic.IsFocused), "Shift+Tab returns focus to the microphone");
         window.SendClick(session.Run(mic.CenterInWindow));
         Check(WaitFor(() => !mic.IsEnabled && sound.IsEnabled && audio.Card(headset.Address).Audio.Input.Selection == DefaultSelection.Default &&
             audio.Card(headset.Address).Audio.Output.Selection == DefaultSelection.Other &&
@@ -391,6 +422,7 @@ internal static class MewUiViewTests
         session.Run(() => { demo.Refresh(); audio.Refresh(); });
         Check(WaitFor(() => mic.IsEnabled && audio.Card(headset.Address).Audio.Input.Available == false),
             "a missing mic becomes a gray refresh button");
+        Hover(mic, "麦克风", "暂不可用，点击仅刷新状态", "hover-input-gray");
         window.SendClick(session.Run(mic.CenterInWindow));
         Check(WaitFor(() => !audio.Busy && sound.IsEnabled && audio.Card(headset.Address).Audio.Input.Available == false),
             "gray refresh does not pretend that the microphone recovered");
