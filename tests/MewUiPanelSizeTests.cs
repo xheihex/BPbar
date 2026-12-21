@@ -16,7 +16,7 @@ internal static class MewUiPanelSizeTests
         var display = new Rectangle(-1920, -20, 1920, 1081);
         var work = new Rectangle(-1920, -20, 1920, 1033);
         var devices = Enumerable.Range(1, 12).Select(i => Group($"设备 {i}", i.ToString("X12"), 70)).ToArray();
-        var view = session.Run(() => new BatteryView(() => { }, () => { }, _ => { }, _ => { }));
+        var view = session.Run(() => new BatteryView(() => { }, () => { }, _ => { }, _ => { }, (_, _) => { }));
         var window = session.Run(() =>
         {
             var result = new Window { Borderless = true, Padding = Thickness.Zero, Content = view.Root };
@@ -32,7 +32,7 @@ internal static class MewUiPanelSizeTests
         }
         void Update(DeviceGroup[] groups, bool animate = false)
         {
-            session.Run(() => view.Update(groups, null, false, "Light", _ => ReconnectStatus.Idle, animate));
+            session.Run(() => view.Update(groups, null, false, "Light", _ => ReconnectStatus.Idle, animate, _ => default));
             session.RunJobs();
         }
         void Assert(bool condition, string scenario) => check(condition, $"panel at {scale:P0}: {scenario}");

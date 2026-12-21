@@ -13,6 +13,7 @@ internal sealed class DesktopHost : IDisposable
     private readonly BatteryMonitor monitor;
     private readonly DemoSession demo;
     private readonly BatteryView batteryView;
+    private readonly AudioPanelSession audio;
     private readonly TrayPresenter tray;
     private readonly PanelHost panel;
     private readonly DispatcherTimer poll, connections;
@@ -23,7 +24,7 @@ internal sealed class DesktopHost : IDisposable
     private SettingsView settingsView;
     private RegisteredWaitHandle showWait, settingsWait;
     private DispatcherTimer smokeTimer;
-    private bool disposed;
+    private bool disposed, exitAfterSwitch;
 
     private Settings Current => demo?.Settings ?? monitor.Settings;
     private Snapshot Snapshot => demo?.Snapshot ?? monitor.Snapshot;
@@ -39,11 +40,14 @@ internal sealed class DesktopHost : IDisposable
             monitor = new BatteryMonitor(preferences, JsonFiles.SaveSettings, JsonFiles.SaveSnapshot);
         }
         ApplyTheme();
-        batteryView = new BatteryView(Refresh, ShowSettings, Reconnect, Remove);
+        audio = new AudioPanelSession(useDemo ? demo : new AudioRouting(() => new WindowsAudio()),
+            () => DisplayModel.VisibleGroups(Snapshot, Current), RenderPanel);
+        batteryView = new BatteryView(Refresh, ShowSettings, Reconnect, Remove, SwitchAudio);
         panel = new PanelHost(batteryView, CreateMenu(), RenderPanel, visible =>
         {
             if (demo != null) demo.Feedback.SetPanelVisible(visible);
             else monitor.SetReconnectPanelVisible(visible);
+            audio.SetVisible(visible);
         });
         tray = new TrayPresenter(CreateMenu, point => panel.Show(point));
         poll = new DispatcherTimer(TimeSpan.FromSeconds(Current.PollSeconds));
@@ -52,8 +56,9 @@ internal sealed class DesktopHost : IDisposable
         {
             poll.Tick += monitor.Refresh;
             connections.Tick += monitor.CheckConnections;
+            connections.Tick += audio.Refresh;
             monitor.RefreshStarted += () => { poll.Stop(); Render(); };
-            monitor.RefreshCompleted += pending => { Render(); if (!pending) poll.Start(); };
+            monitor.RefreshCompleted += pending => { Render(); audio.Refresh(); if (!pending) poll.Start(); };
             monitor.ReconnectStatusChanged += Render;
         }
         Application.Current.ThemeChanged += OnThemeChanged;
@@ -105,6 +110,13 @@ internal sealed class DesktopHost : IDisposable
     {
         if (demo == null) monitor.Refresh();
         else { demo.Refresh(); Render(); }
+        audio.Refresh();
+    }
+
+    private async void SwitchAudio(DeviceGroup group, AudioFlow flow)
+    {
+        await audio.Activate(group, flow);
+        if (exitAfterSwitch && !disposed) Exit();
     }
 
     private void Reconnect(DeviceGroup group)
@@ -123,7 +135,7 @@ internal sealed class DesktopHost : IDisposable
     private void RenderPanel() => batteryView.Update(DisplayModel.VisibleGroups(Snapshot, Current),
         Snapshot?.CheckedUtc, monitor?.IsRefreshing == true, Current.Theme, address => demo != null
             ? demo.Feedback.GetDisplayStatus(address, panel.Preparing)
-            : monitor.GetReconnectDisplayStatus(address, panel.Preparing), panel.Visible);
+            : monitor.GetReconnectDisplayStatus(address, panel.Preparing), panel.Visible, audio.Card);
 
     private void Render()
     {
@@ -251,7 +263,9 @@ internal sealed class DesktopHost : IDisposable
                 // Start after the startup message pump has settled, as on a tray click.
                 case -1 when ticks >= 3:
                     ShowPanel(); phase++; break;
-                case 0 when panel.Visible:
+                case 0 when panel.Visible && audio.Card(Snapshot.Devices[0].Address).Audio.CanSwitch(AudioFlow.Input)
+                    && audio.Card(Snapshot.Devices[0].Address).Audio.CanSwitch(AudioFlow.Output):
+                    Console.Error.WriteLine("smoke demo audio: input and output ready");
                     panel.Hide(); phase++; break;
                 case 1:
                     ShowPanel(); phase++; break;
@@ -278,6 +292,8 @@ internal sealed class DesktopHost : IDisposable
 
     private void Exit()
     {
+        // Do not interrupt a partially applied change or its recovery.
+        if (audio.Busy) { exitAfterSwitch = true; return; }
         Dispose();
         Application.Shutdown();
     }

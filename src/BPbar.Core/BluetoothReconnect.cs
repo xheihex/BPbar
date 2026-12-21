@@ -28,7 +28,7 @@ namespace BPbar
 
             cancellation.ThrowIfCancellationRequested();
             if(audioDevice)
-                BluetoothAudioReconnect.Request(address,cancellation);
+                WindowsAudio.RequestReconnect(address,cancellation);
             else
             {
                 // Windows' HID driver owns the keyboard connection. A remote SDP query
@@ -123,7 +123,7 @@ namespace BPbar
         [DllImport("ws2_32.dll")] private static extern int WSALookupServiceEnd(IntPtr handle);
     }
 
-    internal static class BluetoothAudioReconnect
+    internal sealed partial class WindowsAudio
     {
         private const int AllContexts = 23, Render = 0, AllEndpointStates = 15;
         private const int CoInitMultithreaded = 0;
@@ -136,41 +136,32 @@ namespace BPbar
         private static readonly Guid BtAudioPropertySet = new("7FA06C40-B8F6-4C7E-8556-E8C33A12E54D");
         private static readonly Guid ContainerPropertySet = new("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C");
 
-        public static void Request(string address, CancellationToken cancellation)
+        internal static void RequestReconnect(string address, CancellationToken cancellation)
         {
             Guid target = BluetoothCatalog.FindContainer(address);
             if (target == Guid.Empty) throw new InvalidOperationException("未找到耳机的设备容器");
 
-            int initialized = CoInitializeEx(IntPtr.Zero, CoInitMultithreaded);
-            if (initialized != ChangedApartmentMode) CheckResult(initialized);
-            try
-            {
-                CheckResult(CoCreateInstance(in EnumeratorClass, IntPtr.Zero, AllContexts, in EnumeratorInterface, out IntPtr enumeratorPointer));
-                using var enumerator = new ComReference(enumeratorPointer);
-                CheckResult(enumerator.Method<EnumAudioEndpoints>(3)(enumerator.Pointer, Render, AllEndpointStates, out IntPtr endpointsPointer));
-                using var endpoints = new ComReference(endpointsPointer);
-                CheckResult(endpoints.Method<GetCount>(3)(endpoints.Pointer, out uint count));
-                var triedFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                bool accepted = false;
+            using var audio = new WindowsAudio();
+            var enumerator = audio.enumerator;
+            CheckResult(enumerator.Method<EnumAudioEndpoints>(3)(enumerator.Pointer, Render, AllEndpointStates, out IntPtr endpointsPointer));
+            using var endpoints = new ComReference(endpointsPointer);
+            CheckResult(endpoints.Method<GetCount>(3)(endpoints.Pointer, out uint count));
+            var triedFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool accepted = false;
 
-                for (uint i = 0; i < count; i++)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    try
-                    {
-                        CheckResult(endpoints.Method<GetIndexedInterface>(4)(endpoints.Pointer, i, out IntPtr endpointPointer));
-                        using var endpoint = new ComReference(endpointPointer);
-                        if (ReadContainer(endpoint) != target) continue;
-                        accepted |= RequestEndpoint(enumerator, endpoint, triedFilters, cancellation);
-                    }
-                    catch (COMException e) { Files.Log("audio reconnect endpoint: " + e.ErrorCode.ToString("X8")); }
-                }
-                if (!accepted) throw new InvalidOperationException("Windows 未接受耳机的音频重连请求");
-            }
-            finally
+            for (uint i = 0; i < count; i++)
             {
-                if (initialized >= 0) CoUninitialize();
+                cancellation.ThrowIfCancellationRequested();
+                try
+                {
+                    CheckResult(endpoints.Method<GetIndexedInterface>(4)(endpoints.Pointer, i, out IntPtr endpointPointer));
+                    using var endpoint = new ComReference(endpointPointer);
+                    if (ReadContainer(endpoint) != target) continue;
+                    accepted |= RequestEndpoint(enumerator, endpoint, triedFilters, cancellation);
+                }
+                catch (COMException e) { Files.Log("audio reconnect endpoint: " + e.ErrorCode.ToString("X8")); }
             }
+            if (!accepted) throw new InvalidOperationException("Windows 未接受耳机的音频重连请求");
         }
 
         private static Guid ReadContainer(ComReference endpoint)

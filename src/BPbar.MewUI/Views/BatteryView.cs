@@ -17,15 +17,18 @@ internal sealed class BatteryView
     private readonly Button refreshButton;
     private readonly Grid layout, footer;
     private readonly Action<DeviceGroup> reconnect, remove;
+    private readonly Action<DeviceGroup, AudioFlow> switchAudio;
 
     internal Border Root { get; }
     internal double PreferredHeight { get; private set; }
     internal event Action SizeChanged;
 
-    internal BatteryView(Action refresh, Action settings, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
+    internal BatteryView(Action refresh, Action settings, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove,
+        Action<DeviceGroup, AudioFlow> switchAudio)
     {
         this.reconnect = reconnect;
         this.remove = remove;
+        this.switchAudio = switchAudio;
         refreshButton = ActionButton("立即刷新", refresh);
         footer = new Grid().Columns("*,Auto").Height(54).Children(
             ActionButton("设置", settings).Left().Bottom(),
@@ -51,7 +54,7 @@ internal sealed class BatteryView
             .FontSize(13).Padding(12, 2).CornerRadius(6);
 
     internal void Update(DeviceGroup[] visibleGroups, DateTime? checkedUtc, bool refreshing,
-        string theme, Func<string, ReconnectStatus> status, bool animate)
+        string theme, Func<string, ReconnectStatus> status, bool animate, Func<string, AudioCardState> audio)
     {
         var colors = new BatteryColors(theme);
         Root.Background = colors.Surface;
@@ -66,15 +69,17 @@ internal sealed class BatteryView
         {
             string key = CardKey(group);
             retained.Add(key);
-            if (entries.TryGetValue(key, out var card) && card.Count != group.Values.Length)
+            if (entries.TryGetValue(key, out var card) &&
+                (card.Count != group.Values.Length || card.HasAudio != group.IsHeadset))
                 RemoveCard(key, card);
             bool existing = entries.TryGetValue(key, out card);
             if (!existing)
             {
-                card = new BatteryCard(group.Values.Length, reconnect, remove);
+                card = new BatteryCard(group.Values.Length, group.IsHeadset, reconnect, remove, switchAudio);
                 entries.Add(key, card);
             }
-            card.Update(group, refreshing, status(group.Address), colors, existing && animate);
+            card.Update(group, refreshing, status(group.Address), colors, existing && animate,
+                group.IsHeadset ? audio(group.Address) : default);
         }
         foreach (var pair in entries.Where(item => !retained.Contains(item.Key)).ToArray())
         {
@@ -132,30 +137,45 @@ internal sealed class BatteryCard
         .TextTrimming(TextTrimming.CharacterEllipsis);
     private readonly Label failure = new Label().Text("连接失败").FontSize(11).CenterVertical();
     private readonly Button reconnect, remove;
+    private readonly HeadsetAudioView microphone, output;
     private readonly Reading[] readings;
     private readonly AnimationClock fade;
     internal DeviceGroup Group { get; private set; }
     internal Border Root { get; }
     internal int Count => readings.Length;
+    internal bool HasAudio => microphone != null;
 
-    internal BatteryCard(int count, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove)
+    internal BatteryCard(int count, bool headset, Action<DeviceGroup> reconnect, Action<DeviceGroup> remove,
+        Action<DeviceGroup, AudioFlow> switchAudio)
     {
         bool multi = count > 1;
-        this.reconnect = BatteryView.ActionButton("重新连接", () => reconnect(Group)).FontSize(11).Padding(6, 1).Height(26);
-        this.remove = BatteryView.ActionButton("删除", () => remove(Group)).FontSize(11).Padding(6, 1).Height(26);
+        static Button HeaderButton(string text, Action click) =>
+            BatteryView.ActionButton(text, click).FontSize(11).Padding(6, 1).Width(66).Height(28);
+        this.reconnect = HeaderButton("重新连接", () => reconnect(Group));
+        this.remove = HeaderButton("删除", () => remove(Group));
         var header = new Grid().Columns("*,Auto").Spacing(6).Children(name,
-            new StackPanel().Horizontal().Spacing(4).CenterVertical().Column(1)
+            new StackPanel().Horizontal().Spacing(headset ? 8 : 4).CenterVertical().Column(1)
                 .Children(failure, this.reconnect, this.remove));
-        var columns = new UniformGrid().Rows(1).Spacing(12);
-        readings = Enumerable.Range(0, count).Select(_ => new Reading(multi)).ToArray();
+        var columns = new UniformGrid().Rows(1).Spacing(headset ? 8 : 12);
+        readings = Enumerable.Range(0, count).Select(_ => new Reading(multi, headset)).ToArray();
         foreach (var reading in readings) columns.Add(reading.Root);
-        Root = new Border().Height(multi ? 120 : 97).Padding(14, 9).CornerRadius(10).BorderThickness(1)
-            .Child(new Grid().Rows("28,*").Spacing(3).Children(header, columns.Row(1)));
+        var content = new Grid().Rows("28,*").Spacing(3).Children(header);
+        if (headset)
+        {
+            microphone = new HeadsetAudioView(AudioFlow.Input, multi, () => switchAudio(Group, AudioFlow.Input));
+            output = new HeadsetAudioView(AudioFlow.Output, multi, () => switchAudio(Group, AudioFlow.Output));
+            content.Add(new Grid().Columns("*,66,66").Spacing(8).Row(1)
+                .Children(columns, microphone.Root.Column(1), output.Root.Column(2)));
+        }
+        else content.Add(columns.Row(1));
+        Root = new Border().Height(multi ? 120 : 97)
+            .Padding(14, 9).CornerRadius(10).BorderThickness(1).Child(content);
         fade = new AnimationClock(TimeSpan.FromMilliseconds(160)).AttachTo(Root);
         fade.TickCallback = t => Root.Opacity = 1 - t;
     }
 
-    internal void Update(DeviceGroup next, bool refreshing, ReconnectStatus status, BatteryColors colors, bool animate)
+    internal void Update(DeviceGroup next, bool refreshing, ReconnectStatus status, BatteryColors colors, bool animate,
+        AudioCardState state)
     {
         fade.Stop();
         Root.Opacity = 1;
@@ -163,6 +183,8 @@ internal sealed class BatteryCard
         bool aggregate = next.ShowsHeadsetBattery;
         bool sameLayout = Group?.ShowsHeadsetBattery == aggregate;
         Group = next;
+        microphone?.Update(next, state, colors);
+        output?.Update(next, state, colors);
         Root.Background = colors.Card;
         Root.BorderBrush = colors.Outline;
         name.Text = next.Name;
@@ -206,8 +228,11 @@ internal sealed class BatteryCard
         private Color targetColor;
         internal Grid Root { get; }
 
-        internal Reading(bool multi)
+        private readonly bool compact;
+
+        internal Reading(bool multi, bool headset)
         {
+            compact = multi && headset;
             Root = multi
                 ? new Grid().Rows("18,*,4").Children(caption, number.Row(1), bar.Row(2))
                 : new Grid().Columns("Auto,*").Spacing(16).Children(number, bar.Column(1).CenterVertical());
@@ -220,7 +245,7 @@ internal sealed class BatteryCard
             caption.Text = value.Name;
             caption.Foreground = colors.Muted;
             number.Text = DisplayModel.BatteryText(value);
-            number.FontSize = next.HasValue ? 28 : 16;
+            number.FontSize = compact ? next switch { null => 15, 100 => 21, _ => 26 } : next.HasValue ? 28 : 16;
             number.Foreground = next.HasValue ? colors.Text : colors.Muted;
             bar.Background = colors.Track;
             Color color = colors.Level(next);

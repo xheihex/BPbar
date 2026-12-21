@@ -6,19 +6,43 @@ using System.Linq;
 namespace BPbar.MewUI;
 
 // Explicit --demo/--smoke session. Device identities, preference edits and login state live only in memory.
-internal sealed class DemoSession
+internal sealed class DemoSession : IHeadsetAudio
 {
     private const string Buds = "020000000001", Keyboard = "020000000002";
     private readonly HashSet<string> removed = new();
-    private int phase;
+    private volatile int phase;
+    private volatile bool inputSelected, outputSelected;
     internal Settings Settings = new();
     internal Snapshot Snapshot { get; private set; }
     internal ReconnectFeedback Feedback { get; } = new();
-    internal bool Login;
+    internal bool Login { get; set; }
 
     internal DemoSession() => Sample();
-    internal void Refresh() { phase = (phase + 1) % 6; Sample(); }
+    internal void Refresh() { phase = (phase + 1) % 6; inputSelected = outputSelected = false; Sample(); }
     internal void Remove(DeviceGroup group) { removed.Add(group.Address); Sample(); }
+
+    public HeadsetAudio Read(string address)
+    {
+        if (address != Buds) return default;
+        static AudioChannel Available(bool selected) => new(true, selected ? DefaultSelection.Default : DefaultSelection.Other);
+        return phase switch
+        {
+            0 => new(true, Available(inputSelected), Available(outputSelected)),
+            1 => new(true, new(false), Available(outputSelected)),
+            2 => new(false, new(false), new(false)),
+            4 => new(true, new(false), new(false)),
+            5 => new(true, Available(inputSelected), new(false)),
+            _ => default
+        };
+    }
+
+    public AudioResult Switch(string address, AudioFlow flow)
+    {
+        if (!Read(address).CanSwitch(flow)) return new(Read(address), AudioChange.Blocked);
+        if (flow == AudioFlow.Input) inputSelected = true;
+        else outputSelected = true;
+        return new(Read(address), AudioChange.Success);
+    }
 
     private void Sample()
     {

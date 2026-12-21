@@ -324,6 +324,7 @@ internal static class CoreTests
             CheckSystemEarbudFallback();
             CheckEarbudRecovery();
             CheckPanelOrder();
+            AudioRoutingTests.Run(Check);
             CheckPreferences();
             CheckDeviceHistory();
             CheckStaleConnection();

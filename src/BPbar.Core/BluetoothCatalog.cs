@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -17,19 +18,37 @@ namespace BPbar
     }
     internal static class BluetoothCatalog
     {
-        internal static Guid FindContainer(string address)
+        internal static Guid FindContainer(string address) => Containers(address).FirstOrDefault();
+
+        // Routing must never choose an arbitrary stale pairing or the PC's shared container.
+        internal static Guid FindAudioContainer(string address)
         {
-            using(RegistryKey root=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\BTHENUM\Dev_"+address))
+            if (address?.Length != 12 || !address.All(Uri.IsHexDigit)) return Guid.Empty;
+            var ids = Containers(address).Distinct().ToArray();
+            if (ids.Length != 1 || ids[0] == Guid.Empty || ids[0] == new Guid("00000000-0000-0000-ffff-ffffffffffff"))
+                return Guid.Empty;
+            using var root = Registry.LocalMachine.OpenSubKey(BluetoothRoot);
+            if (root == null) return Guid.Empty;
+            foreach (string key in root.GetSubKeyNames())
             {
-                if(root==null) return Guid.Empty;
-                foreach(string child in root.GetSubKeyNames())
-                    using(RegistryKey key=root.OpenSubKey(child))
-                    {
-                        Guid value;
-                        if(key!=null && Guid.TryParse(Convert.ToString(key.GetValue("ContainerID")),out value)) return value;
-                    }
+                if (key.StartsWith("Dev_", StringComparison.OrdinalIgnoreCase) &&
+                    !key[4..].Equals(address, StringComparison.OrdinalIgnoreCase) && Containers(key[4..]).Contains(ids[0]))
+                    return Guid.Empty;
             }
-            return Guid.Empty;
+            return ids[0];
+        }
+
+        private const string BluetoothRoot = @"SYSTEM\CurrentControlSet\Enum\BTHENUM";
+
+        private static IEnumerable<Guid> Containers(string address)
+        {
+            using var root = Registry.LocalMachine.OpenSubKey(BluetoothRoot + @"\Dev_" + address);
+            if (root == null) yield break;
+            foreach (string child in root.GetSubKeyNames())
+            {
+                using var key = root.OpenSubKey(child);
+                if (Guid.TryParse(Convert.ToString(key?.GetValue("ContainerID")), out Guid value)) yield return value;
+            }
         }
 
         [StructLayout(LayoutKind.Sequential)] private struct Search { public int Size; [MarshalAs(UnmanagedType.Bool)] public bool Authenticated; [MarshalAs(UnmanagedType.Bool)] public bool Remembered; [MarshalAs(UnmanagedType.Bool)] public bool Unknown; [MarshalAs(UnmanagedType.Bool)] public bool Connected; [MarshalAs(UnmanagedType.Bool)] public bool Inquiry; public byte Timeout; public IntPtr Radio; }

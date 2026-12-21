@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Aprillz.MewUI;
 using Aprillz.MewUI.Automation;
 using Aprillz.MewUI.Controls;
@@ -30,15 +31,20 @@ internal static class MewUiViewTests
         {
             TestSettings(session, output);
             TestPanel(session, output);
+            TestOfflineButtons(session, output);
+            TestAudioSession(session);
             MewUiPanelSizeTests.Run(session, Check);
             MewUiTrayTests.Run(session, output, Check);
         }
+        foreach (uint dpi in new uint[] { 120, 144, 192 })
         using (var scaled = HeadlessSession.Start(new HeadlessOptions
         {
-            Dpi = 144, Rendering = HeadlessRendering.Offscreen, DefaultFontFamily = "Microsoft YaHei UI"
+            Dpi = dpi, Rendering = HeadlessRendering.Offscreen, DefaultFontFamily = "Microsoft YaHei UI"
         }))
         {
-            MewUiPanelSizeTests.Run(scaled, Check);
+            TestOfflineButtons(scaled, output);
+            TestAudioSession(scaled);
+            if (dpi == 144) MewUiPanelSizeTests.Run(scaled, Check);
         }
         Console.WriteLine($"MewUI view assertions: {passed}/{passed} passed.");
         return 0;
@@ -163,11 +169,15 @@ internal static class MewUiViewTests
     {
         var devices = new[] { Group("HUAWEI FreeClip", "000000000001", 78, 38, 91),
             Group("蓝牙键盘", "000000000002", 20) };
-        var view = session.Run(() => new BatteryView(() => { }, () => { }, _ => { }, _ => { }));
+        var ready = new HeadsetAudio(true, new(true, DefaultSelection.Other), new(true, DefaultSelection.Other));
+        var audio = new AudioCardState(ready);
+        var requests = new List<(DeviceGroup, AudioFlow)>();
+        var view = session.Run(() => new BatteryView(() => { }, () => { }, _ => { }, _ => { }, (g, f) => requests.Add((g, f))));
         void Update(DeviceGroup[] groups, string theme, bool animate) => session.Run(() =>
         {
             Application.Current.SetTheme(Enum.Parse<ThemeVariant>(theme));
-            view.Update(groups, new DateTime(2026, 12, 5, 6, 30, 0, DateTimeKind.Utc), false, theme, _ => ReconnectStatus.Idle, animate);
+            view.Update(groups, new DateTime(2026, 12, 5, 6, 30, 0, DateTimeKind.Utc), false, theme,
+                _ => ReconnectStatus.Idle, animate, _ => audio);
         });
         Update([devices[1]], "Light", false);
         Update([devices[1], devices[0]], "Light", false);
@@ -176,7 +186,7 @@ internal static class MewUiViewTests
         Check(TitleY(devices[0].Name) < TitleY(devices[1].Name), "late-arriving headset is placed above the existing keyboard");
         double height = view.PreferredHeight;
         Check(session.Run(() => Find<Border>(view.Root).Count(b => b.Bounds.Height == 120 || b.Bounds.Height == 97)) == 2,
-            "multi-unit and single cards arrange to 120 and 97 DIP");
+            "headset and keyboard cards arrange to 120 and 97 DIP");
         var frame = window.CaptureFrame();
         Save(frame, output, "panel-light");
         foreach (int percent in new[] { 20, 38, 78 })
@@ -184,8 +194,42 @@ internal static class MewUiViewTests
             Color expected = BatteryColors.Level(percent, "Light");
             Check(ContainsColor(frame, expected), $"Direct2D frame contains the shared {percent}% tray color");
         }
+        var mic = session.Run(() => AudioButton(view, "麦克风"));
+        var sound = session.Run(() => AudioButton(view, "音频"));
+        bool Description(Button button, string text) => session.Run(() => AutomationProperties.GetName(button).Contains(text));
+        Check(requests.Count == 0 && Description(mic, "默认输入") && Description(sound, "默认输出") &&
+            ContainsColor(frame, new BatteryColors("Light").Audio(true, false).Tint),
+            "separate amber input and output buttons without any automatic writes");
+        window.SendClick(session.Run(mic.CenterInWindow));
+        window.SendClick(session.Run(sound.CenterInWindow));
+        Check(requests.SequenceEqual([(devices[0], AudioFlow.Input), (devices[0], AudioFlow.Output)]),
+            "each button requests only its own direction on its own device");
+        audio = new(ready, Busy: true, Direction: AudioFlow.Input, Working: true);
+        Update(devices, "Light", false);
+        window.SendClick(session.Run(mic.CenterInWindow));
+        Check(requests.Count == 2 && !mic.IsEnabled && !sound.IsEnabled, "no duplicate or concurrent writes while busy");
+        audio = new(ready with { Input = new(false) });
+        Update(devices, "Light", false);
+        Check(mic.IsEnabled && Description(mic, "仅刷新") && sound.IsEnabled, "gray mic can refresh, output stays available");
+        Save(window.CaptureFrame(), output, "panel-mic-gray");
+        audio = new(new(true, new(false), new(false)));
+        Update(devices, "Light", false);
+        Check(!sound.IsEnabled && Description(sound, "暂不可用"), "gray audio does not offer a reconnect");
+        audio = default;
+        Update(devices, "Light", false);
+        Check(Description(mic, "未知") && !sound.IsEnabled, "unknown endpoints are labeled explicitly");
+        audio = new(ready, Direction: AudioFlow.Input, Feedback: AudioChange.CheckSettings);
         Update(devices, "Dark", false);
-        Save(window.CaptureFrame(), output, "panel-dark");
+        Check(mic.IsEnabled && Description(mic, "请检查") && !Description(sound, "请检查"), "failed recovery identifies only the affected role");
+        Save(window.CaptureFrame(), output, "panel-audio-failed");
+        audio = new(new(true, new(true, DefaultSelection.Default), new(true, DefaultSelection.Default)));
+        Update(devices, "Dark", false);
+        session.AdvanceTime(TimeSpan.FromMilliseconds(250));
+        var dark = window.CaptureFrame();
+        Save(dark, output, "panel-dark");
+        Check(!mic.IsEnabled && !sound.IsEnabled && Description(mic, "已是默认输入") && view.PreferredHeight == height &&
+            ContainsColor(dark, new BatteryColors("Dark").Audio(true, true).Tint),
+            "green confirmed defaults disable both switches without moving the readings");
         var headset = devices[0];
         var fallback = Reader.EarbudGroup(new KnownDevice { Name = headset.Name, Address = headset.Address, Earbuds = true },
             new HuaweiBatteryResult { Connected = true, Case = 63 }, _ => 20);
@@ -232,6 +276,140 @@ internal static class MewUiViewTests
         Update([anotherSingle, earlier], "Light", true);
         Check(TitleY(earlier.Name) < TitleY(displayName), "subsequent refresh preserves alphabetical visual order");
         session.Run(window.Close);
+    }
+
+    private static Button AudioButton(BatteryView view, string name) =>
+        Find<Button>(view.Root).Single(b => AutomationProperties.GetName(b)?.Contains("，" + name + " ·") == true);
+
+    private static void TestOfflineButtons(HeadlessSession session, string output)
+    {
+        var group = Group("无线耳机 · 很长的蓝牙设备名称", "000000000001", null, null, null);
+        group.ComputerConnected = false;
+        var view = session.Run(() => new BatteryView(() => { }, () => { }, _ => { }, _ => { }, (_, _) => { }));
+        void Draw(string theme, ReconnectStatus status)
+        {
+            Application.Current.SetTheme(Enum.Parse<ThemeVariant>(theme));
+            view.Update([group], null, false, theme, _ => status, false,
+                _ => new AudioCardState(new(false, new(false), new(false))));
+        }
+        var window = session.Run(() =>
+        {
+            Draw("Light", ReconnectStatus.Idle);
+            return Show(view.Root, 416, view.PreferredHeight);
+        });
+        double scale = session.Run(() => window.DpiScale);
+        foreach (string theme in new[] { "Light", "Dark" })
+        foreach (var status in new[] { ReconnectStatus.Idle, ReconnectStatus.Connecting, ReconnectStatus.Failed })
+        {
+            session.Run(() => Draw(theme, status));
+            session.RunJobs();
+            Check(session.Run(() =>
+            {
+                Button Get(string text) => Find<Button>(view.Root).Single(b => b.Content is TextBlock t && t.Text == text);
+                var reconnect = Get(status == ReconnectStatus.Connecting ? "连接中…" : "重新连接");
+                var remove = Get("删除");
+                var caption = (TextBlock)reconnect.Content;
+                var mic = AudioButton(view, "麦克风");
+                var sound = AudioButton(view, "音频");
+                bool Aligned(Button upper, Button lower) => Math.Abs(upper.Bounds.Left - lower.Bounds.Left) * scale <= 1 &&
+                    Math.Abs(upper.Bounds.Right - lower.Bounds.Right) * scale <= 1 && upper.Bounds.Bottom < lower.Bounds.Top;
+                if (!Aligned(reconnect, mic) || !Aligned(remove, sound))
+                    Console.WriteLine($"upper {reconnect.Bounds} / {remove.Bounds} lower {mic.Bounds} / {sound.Bounds}");
+                return Aligned(reconnect, mic) && Aligned(remove, sound) && reconnect.IsVisible && remove.IsVisible && reconnect.Bounds.Size == remove.Bounds.Size &&
+                    Math.Abs(reconnect.Bounds.Width - 66) * scale <= 1 && Math.Abs(reconnect.Bounds.Height - 28) * scale <= 1 &&
+                    reconnect.CenterInWindow().Y == remove.CenterInWindow().Y && reconnect.Bounds.Right <= remove.Bounds.Left &&
+                    caption.Bounds.Width + 1 / scale >= caption.DesiredSize.Width &&
+                    caption.Bounds.Left >= reconnect.Bounds.Left && caption.Bounds.Right <= reconnect.Bounds.Right &&
+                    reconnect.IsEnabled == (status != ReconnectStatus.Connecting) && remove.IsEnabled == reconnect.IsEnabled;
+            }), $"offline actions at {scale:P0}, {theme}, {status}: equal bounds, full caption and unchanged availability");
+            if (status == ReconnectStatus.Failed)
+                Save(window.CaptureFrame(), output, $"offline-buttons-{theme}-{scale * 100:0}");
+        }
+        group = Group("无线耳机", group.Address, 100, 100, 100);
+        var other = Group("键盘", "000000000002", 90);
+        session.Run(() => view.Update([group, other], null, false, "Dark", _ => ReconnectStatus.Idle, false,
+            _ => new AudioCardState(new(true, new(true, DefaultSelection.Default), new(true, DefaultSelection.Other)))));
+        session.RunJobs();
+        Check(session.Run(() =>
+        {
+            var full = Find<Label>(view.Root).Where(l => l.Text == "100%").OrderBy(l => l.Bounds.Left).ToArray();
+            return full.Length == 3 && full.All(l => l.Bounds.Width + 1 / scale >= l.DesiredSize.Width) &&
+                full[0].Bounds.Right < full[1].Bounds.Left && full[1].Bounds.Right < full[2].Bounds.Left &&
+                full[2].Bounds.Right < AudioButton(view, "麦克风").Bounds.Left;
+        }), $"three full batteries fit alongside audio with scrolling at {scale:P0}");
+        Save(window.CaptureFrame(), output, $"full-batteries-{scale * 100:0}");
+        session.Run(window.Close);
+    }
+
+    private sealed class ReturningMicrophone : IHeadsetAudio
+    {
+        internal volatile bool Available;
+        internal int Writes;
+        public HeadsetAudio Read(string address) => new(true,
+            Available ? new(true, DefaultSelection.Other) : new(false), new(true, DefaultSelection.Default));
+        public AudioResult Switch(string address, AudioFlow flow)
+        {
+            Writes++;
+            return new(Read(address), AudioChange.Blocked);
+        }
+    }
+
+    private static void TestAudioSession(HeadlessSession session)
+    {
+        var demo = new DemoSession();
+        var headset = demo.Snapshot.Devices[0];
+        var sameName = Group(headset.Name, "000000000009", 53);
+        sameName.Headset = true;
+        var speaker = Group("音箱", "000000000010", 83);
+        speaker.Audio = true;
+        DeviceGroup[] groups = [headset, sameName, speaker];
+        BatteryView view = null;
+        AudioPanelSession audio = null;
+        void Draw() => view.Update(groups, null, false, "Light", _ => ReconnectStatus.Idle, false, audio.Card);
+        var window = session.Run(() =>
+        {
+            audio = new AudioPanelSession(demo, () => groups, Draw);
+            view = new BatteryView(() => { }, () => { }, _ => { }, _ => { }, async (g, f) => await audio.Activate(g, f));
+            Draw();
+            var panel = Show(view.Root, 416, view.PreferredHeight);
+            audio.SetVisible(true);
+            return panel;
+        });
+        bool WaitFor(Func<bool> predicate) => SpinWait.SpinUntil(() => session.Run(predicate), 3000);
+        Check(WaitFor(() => audio.Card(headset.Address).Audio.CanSwitch(AudioFlow.Input)), "opening reads the isolated demo on the UI session");
+        var buttons = session.Run(() => Find<Button>(view.Root)
+            .Where(b => AutomationProperties.GetName(b)?.Contains(" · ") == true).ToArray());
+        Check(buttons.Length == 4 && session.Run(() => Find<Border>(view.Root).Count(b => b.Height == 97) == 2),
+            "same-name single and multi headsets have independent buttons, speaker has none");
+        var mic = buttons.Single(b => AutomationProperties.GetName(b).Contains("默认输入"));
+        var sound = buttons.Single(b => AutomationProperties.GetName(b).Contains("默认输出"));
+        window.SendClick(session.Run(mic.CenterInWindow));
+        Check(WaitFor(() => !mic.IsEnabled && sound.IsEnabled && audio.Card(headset.Address).Audio.Input.Selection == DefaultSelection.Default &&
+            audio.Card(headset.Address).Audio.Output.Selection == DefaultSelection.Other &&
+            audio.Card(sameName.Address).Audio.Input.Selection == DefaultSelection.Unknown),
+            "clicking the microphone through the async demo changes input alone");
+        session.Run(() => { demo.Refresh(); audio.Refresh(); });
+        Check(WaitFor(() => mic.IsEnabled && audio.Card(headset.Address).Audio.Input.Available == false),
+            "a missing mic becomes a gray refresh button");
+        window.SendClick(session.Run(mic.CenterInWindow));
+        Check(WaitFor(() => !audio.Busy && sound.IsEnabled && audio.Card(headset.Address).Audio.Input.Available == false),
+            "gray refresh does not pretend that the microphone recovered");
+        window.SendClick(session.Run(sound.CenterInWindow));
+        Check(WaitFor(() => !sound.IsEnabled && audio.Card(headset.Address).Audio.Output.Selection == DefaultSelection.Default &&
+            audio.Card(headset.Address).Audio.Input.Available == false), "audio switches independently when the headset microphone is unavailable");
+        var returning = new ReturningMicrophone();
+        session.Run(() =>
+        {
+            audio.SetVisible(false);
+            audio = new AudioPanelSession(returning, () => groups, Draw);
+            audio.SetVisible(true);
+        });
+        Check(WaitFor(() => audio.Card(headset.Address).Audio.Input.Available == false), "gray microphone before recovery");
+        returning.Available = true;
+        window.SendClick(session.Run(mic.CenterInWindow));
+        Check(WaitFor(() => !audio.Busy && mic.IsEnabled && audio.Card(headset.Address).Audio.CanSwitch(AudioFlow.Input)) &&
+            returning.Writes == 0, "a returning microphone turns amber on refresh without selecting it");
+        session.Run(() => { audio.SetVisible(false); window.Close(); });
     }
 
     private static bool ContainsColor(HeadlessFrame frame, Color expected)

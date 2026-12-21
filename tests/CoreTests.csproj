@@ -8,6 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/BPbar.Core/*.cs" Link="Core/%(Filename)%(Extension)" />
-    <Compile Include="CoreTestRunner.cs;CoreTests.cs;EarbudBatteryProtocolTests.cs" />
+    <Compile Include="CoreTestRunner.cs;CoreTests.cs;EarbudBatteryProtocolTests.cs;AudioRoutingTests.cs" />
   </ItemGroup>
 </Project>

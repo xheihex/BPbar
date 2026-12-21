@@ -12,6 +12,7 @@ namespace BPbar
         public bool? ComputerConnected;
         public bool Audio;
         public bool Headset;
+        internal bool IsHeadset => Headset || Letter == "F";
         // A whole-headset reading is usable only while the PC link is confirmed
         // and the device hasn't reported either ear's availability.
         internal bool ShowsHeadsetBattery => Letter == "F" && ComputerConnected == true &&
@@ -72,7 +73,7 @@ namespace BPbar
         { return CachedGroups(snapshot,settings).Where(g => snapshot == null || !settings.HideDisconnected || g.Connected || !g.ConnectionKnown).ToArray(); }
 
         internal static DeviceGroup[] PanelOrder(DeviceGroup[] groups) =>
-            groups.OrderByDescending(g => g.Headset || g.Letter == "F")
+            groups.OrderByDescending(g => g.IsHeadset)
                 .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(g => g.Address, StringComparer.OrdinalIgnoreCase).ToArray();
 
