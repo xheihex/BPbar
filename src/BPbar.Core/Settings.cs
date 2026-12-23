@@ -10,6 +10,7 @@ namespace BPbar
         public string EarbudAddress = "";
         public string KeyboardAddress = "";
         public int PollSeconds = 120;
+        public string PanelHotkey = "F9";
         public bool SeparateIcons;
         public string Theme = "System";
         public bool HideDisconnected = false;
@@ -19,6 +20,7 @@ namespace BPbar
         public void Normalize()
         {
             PollSeconds = Math.Max(MinPollSeconds, Math.Min(PollSeconds, MaxPollSeconds));
+            PanelHotkey ??= "";
             if (Theme != "Light" && Theme != "Dark") Theme = "System";
             if (RemovedDeviceAddresses == null) RemovedDeviceAddresses = new string[0];
             Devices = (Devices ?? Array.Empty<KnownDevice>())
@@ -35,7 +37,8 @@ namespace BPbar
         internal bool HasSamePreferences(Settings other)
         {
             return Theme == other.Theme && PollSeconds == other.PollSeconds
-                && HideDisconnected == other.HideDisconnected && SeparateIcons == other.SeparateIcons;
+                && HideDisconnected == other.HideDisconnected && SeparateIcons == other.SeparateIcons
+                && PanelHotkey == other.PanelHotkey;
         }
     }
 }

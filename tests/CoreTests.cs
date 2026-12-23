@@ -145,6 +145,8 @@ internal static class CoreTests
                 initial.PollSeconds == 120 && initial.Theme == "System" && initial.Devices.Length == 0,
                 "concurrent first launches create one empty JSON object with the required defaults");
             var legacy = JsonFiles.ParseSettings("{\"EarbudAddress\":\"001122334455\",\"Theme\":\"Dark\",\"PollSeconds\":48,\"SeparateIcons\":true}");
+            Check(initial.PanelHotkey == "F9" && legacy.PanelHotkey == "F9",
+                "fresh and legacy configurations default to bare F9");
             Check(legacy.SeparateIcons && legacy.PollSeconds == 48 && legacy.Theme == "Dark" && legacy.Devices.Length == 0,
                 "legacy preferences load without admitting an address that has never supplied a reading");
 
@@ -214,6 +216,14 @@ internal static class CoreTests
             var updated = new Settings { Theme = "Dark", PollSeconds = 230 };
             Check(monitor.ApplySettings(updated) == null && JsonFiles.ReadSettings(path).Devices.Length == 2,
                 "applying preferences from a stale editor retains both new devices");
+            var shortcut = updated.Copy();
+            shortcut.PanelHotkey = "Ctrl+Alt+B";
+            Check(monitor.ApplySettings(shortcut) == null && JsonFiles.ReadSettings(path).PanelHotkey == "Ctrl+Alt+B",
+                "a shortcut-only change survives JSON reload");
+            var disabled = shortcut.Copy();
+            disabled.PanelHotkey = "";
+            Check(monitor.ApplySettings(disabled) == null && JsonFiles.ReadSettings(path).PanelHotkey == "",
+                "an explicitly cleared shortcut stays disabled on restart");
             var diagnostic = JsonFiles.ReadSettings(path);
             Reader.CommitRead(diagnostic, Array.Empty<DeviceGroup>());
             online = false;
@@ -229,7 +239,8 @@ internal static class CoreTests
             Check(monitor.RemoveDevice(offline, out _) && monitor.Snapshot.Devices.Length == 1,
                 "confirmed removal clears the device from the live snapshot");
             var restored = JsonFiles.ReadSettings(path);
-            Check(restored.Devices.Single().Address == second && restored.PollSeconds == 230 && restored.Theme == "Dark",
+            Check(restored.Devices.Single().Address == second && restored.PollSeconds == 230 && restored.Theme == "Dark"
+                && restored.PanelHotkey == "",
                 "reloading after removal retains the other device and preferences");
             online = true;
             percent = null;

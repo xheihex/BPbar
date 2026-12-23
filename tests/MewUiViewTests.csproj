@@ -14,6 +14,7 @@
     <Compile Include="../src/BPbar.MewUI/AudioPanelSession.cs;../src/BPbar.MewUI/DemoSession.cs" />
     <Compile Include="../src/BPbar.WinUI/Desktop/TrayPlacement.cs;../src/BPbar.MewUI/DesktopNative.cs;MewUiPanelSizeTests.cs" />
     <Compile Include="../src/BPbar.MewUI/TrayIconImage.cs;MewUiTrayTests.cs" />
+    <Compile Include="../src/BPbar.MewUI/PanelHotkey.cs;MewUiHotkeyTests.cs" />
     <Compile Include="../src/BPbar.WinUI/Desktop/PanelInputMonitor.cs" />
     <None Include="../docs/ui-design/prototype.png" Link="prototype.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -89,6 +89,22 @@ internal sealed class PanelHost : IDisposable
         finally { warming = false; }
     }
 
+    internal PanelHotkey BindHotkey(Action show)
+    {
+        Warm();
+        var hotkey = new PanelHotkey(window.Handle);
+        window.NativeMessage += args =>
+        {
+            const uint WM_HOTKEY = 0x0312;
+            if (args is Win32NativeMessageEventArgs msg && msg.Msg == WM_HOTKEY && hotkey.Matches(msg.WParam, msg.LParam))
+            {
+                msg.Handled = true;
+                show();
+            }
+        };
+        return hotkey;
+    }
+
     internal void Show(DesktopNative.PixelPoint point, Window owner = null)
     {
         if (disposed) return;

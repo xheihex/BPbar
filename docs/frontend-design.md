@@ -39,6 +39,8 @@ WinUI 项目将 `src/BPbar.Core/` 的 C# 源码编译进应用。`TrayApplicatio
 
 ### 面板打开与同步展示
 
+MewUI 主版在 UI 线程预热面板，使用隐藏期间仍保留的 HWND 调用 `RegisterHotKey`，以 `MOD_NOREPEAT` 阻止长按连发。收到 `WM_HOTKEY` 时核对注册 ID、虚拟键和修饰键。由主任务栏中心选择通知区域所在屏幕，取不到任务栏时回退到光标。快捷键与托盘左键共同调用 `DesktopHost.OpenPanel` 和 `PanelHost.Show`，继续使用原来的工作区、DPI、重复打开、失焦和 Esc 逻辑。退出时注销。演示、冒烟和诊断模式均不抢占正式快捷键。[桌面宿主](../src/BPbar.MewUI/DesktopHost.cs) · [面板宿主](../src/BPbar.MewUI/PanelHost.cs) · [定位](../src/BPbar.MewUI/DesktopNative.cs)
+
 - `BatteryWindow` 使用透明宿主和单层圆角背板。根据鼠标所在显示器的工作区选取托盘侧锚点，设置预览使用设置窗口中心所在的显示器。卡片高度变化时重算客户区原点。按显示器缩放将 DIP 转为物理像素，通过原生窗口区域裁剪完整客户区。位置、窗口尺寸和裁剪半径一致时复用已有区域。[BatteryWindow](../src/BPbar.WinUI/Desktop/BatteryWindow.cs) · [NativeWindow](../src/BPbar.WinUI/Desktop/NativeWindow.cs) · [应用清单](../src/BPbar.WinUI/app.manifest)
 - **打开路径（目标设计）。** 启动时先用当前内存数据构造完整视图。后台启动时在 UI 线程空闲期间隐藏预热，完成绑定、测量和合成。隐藏期间随快照和主题更新内容。唤出时复用已就绪的视图，按目标屏幕的 DPI 和工作区校正布局，背板、卡片（或空状态）和底栏一起显露。首次唤出早于预热完成时，立即在本次打开路径完成必要布局和合成；蓝牙查询、文件读写和动画均不阻塞显示。显示前取消时沿用当前会话的取消逻辑。
 - **时间与就绪条件。** 从打开操作触发到整块内容在桌面可见，首次及再次打开每次均须 ≤200 毫秒。已预热且内容与布局仍有效时直接显露；内容或 DPI 改变时仅更新受影响部分。在无法使用 DWM 隐藏合成的路径也须先准备完整内容。现有 `PanelPresentation` 在每次隐藏后唤出时重新等渲染通知，250 毫秒回退可以直接显露未就绪窗口。该路径及允许此行为的测试均需替换，缩短定时器本身不能验收此项需求。[呈现实现](../src/BPbar.WinUI/Desktop/PanelPresentation.cs) · [当前测试](../tests/WinUiTests.cs)
@@ -64,6 +66,8 @@ WinUI 项目将 `src/BPbar.Core/` 的 C# 源码编译进应用。`TrayApplicatio
 
 ## 设置控件与实时提交
 
+MewUI 将快捷键规范为 `Ctrl+Alt+Shift+Win` 顺序的可选修饰键和一个主键。保留键名输入，便于配置被系统或其他应用拦截的按键。启动注册失败时保留配置，在托盘悬停提示和设置中报告，可按 Enter 重试。改键先用另一 ID 注册候选，再调用 `BatteryMonitor.ApplySettings` 保存，成功后释放旧键。若注册失败则跳过保存，写入失败只注销候选。清除时先保存空字符串再释放绑定。其他偏好独立提交。[注册与校验](../src/BPbar.MewUI/PanelHotkey.cs) · [主版设置](../src/BPbar.MewUI/Views/SettingsView.cs) · [注册回归测试](../tests/MewUiHotkeyTests.cs)
+
 `SettingsView` 在 UI 线程提交设置。主题、断联显示和托盘模式提交成功后重绘。修改刷新间隔会更新定时器，进行中的刷新完成后使用新间隔。连续编辑在约 250 毫秒后校验，Enter、离开输入框和关闭窗口会立即检查并提交有效值。重复选择跳过提交。写入失败时恢复相应控件的已生效值，并在窗口中展开错误区。[SettingsView](../src/BPbar.WinUI/Views/SettingsView.xaml.cs) · [SettingsWindow](../src/BPbar.WinUI/Desktop/SettingsWindow.cs)
 
 - `CenteredTextBox` 把字段的垂直对齐应用到原生编辑区，`IntervalField` 使用 Segoe UI 和零垂直内边距。清除和键盘编辑沿用 TextBox 行为。[CenteredTextBox](../src/BPbar.WinUI/Ui/CenteredTextBox.cs)
@@ -84,6 +88,8 @@ WinUI 项目将 `src/BPbar.Core/` 的 C# 源码编译进应用。`TrayApplicatio
 [文件位置](../src/BPbar.Core/Files.cs) · [JSON 读写](../src/BPbar.Core/JsonFiles.cs) · [登录启动](../src/BPbar.WinUI/Desktop/Startup.cs) · [诊断和单实例](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
 
 ## 构建与验证
+
+面板快捷键验证通过 Windows x64 Native AOT 构建、21 项协议断言、103 项后端断言、211 项 MewUI 断言及演示桌面冒烟。两个隐藏窗口实际注册并争用组合键，覆盖失败回滚、清除、释放及旧消息过滤。设置页在 100% 和 150% 缩放下离屏验证深浅主题、错误展开与重新编辑。另用独立测试窗口接收定向投递的 `WM_HOTKEY`，验证托盘侧打开、重复触发保持可见、收起后重开、禁用后忽略旧消息。为避免干扰日常实例，未在正式桌面发送 F9。跨屏、长按和端到端时延仍需实测。此次桌面冒烟未取得设置前台，未验证前台预览。
 
 默认的 MewUI 构建交付 Windows x64 自包含单文件 `app/BPbar.exe`，单文件目录已通过 `--devices` 实测。WinUI 分支入口为 `Build.ps1 -WinUI`，生成 `app/BPbar-WinUI.exe`。[MewUI 项目](../src/BPbar.MewUI/BPbar.MewUI.csproj) · [WinUI 项目](../src/BPbar.WinUI/BPbar.WinUI.csproj) · [构建和验证结果](mewui-trial/action.md)
 

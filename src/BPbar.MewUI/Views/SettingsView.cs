@@ -23,23 +23,27 @@ internal sealed class SettingsView
     private readonly ToggleSwitch startup = new();
     private readonly PreferenceChoice theme, offline, tray;
     private readonly TextBox interval = new TextBox().FontFamily("Segoe UI").Height(36).Padding(8, 2);
+    private readonly TextBox hotkey = new TextBox().FontFamily("Segoe UI").Height(36).Padding(8, 2);
+    private readonly Label hotkeyHint = new Label().Text("输入键名，如 Ctrl+Alt+B").FontSize(12);
     private readonly Label error = new Label().FontSize(12).TextWrapping(TextWrapping.Wrap);
     private readonly List<Border> dividers = new();
     private readonly List<Label> rowLabels = new();
     private readonly Border card;
     private Settings current;
     private bool startupEnabled, applying, invalid;
-    private string lastError;
-    internal static WindowSize ClientSize => WindowSize.FitContentHeight(520, 384);
+    private string lastError, hotkeyError;
+    internal static WindowSize ClientSize => WindowSize.FitContentHeight(520, 436);
     internal Border Root { get; }
     internal bool IsChoiceOpen => theme.IsDropDownOpen || offline.IsDropDownOpen || tray.IsDropDownOpen;
 
-    internal SettingsView(Settings current, Func<Settings, string> applySettings, bool startupEnabled, Func<bool, string> applyStartup)
+    internal SettingsView(Settings current, Func<Settings, string> applySettings, bool startupEnabled,
+        Func<bool, string> applyStartup, string hotkeyError = null)
     {
         this.current = current;
         this.applySettings = applySettings;
         this.startupEnabled = startupEnabled;
         this.applyStartup = applyStartup;
+        this.hotkeyError = hotkeyError;
         theme = new PreferenceChoice("外观主题", new[] { "跟随系统", "浅色（白色）", "深色（黑色）" },
             Math.Max(0, Array.IndexOf(Themes, current.Theme)));
         offline = new PreferenceChoice("断联设备", new[] { "保留并变灰", "隐藏" }, current.HideDisconnected ? 1 : 0);
@@ -53,12 +57,18 @@ internal sealed class SettingsView
             SmallButton("×", "清除刷新间隔", () => { interval.Text = ""; interval.Focus(); }).Column(1),
             SmallButton("−", "减少刷新秒数", () => Step(-1)).Column(2),
             SmallButton("+", "增加刷新秒数", () => Step(1)).Column(3));
+        hotkey.Text = current.PanelHotkey;
+        hotkey.Placeholder = "未设置";
+        AutomationProperties.SetName(hotkey, "面板快捷键");
+        var shortcutEditor = new Grid().Columns("*,32").Spacing(4).Width(196).Children(
+            hotkey, SmallButton("×", "清除面板快捷键", () => SetHotkey("")).Column(1));
         var rows = new StackPanel();
         AddRow(rows, "登录后启动", startup);
         AddRow(rows, "外观主题", theme);
         AddRow(rows, "断联设备", offline);
         AddRow(rows, "托盘图标", tray);
         AddRow(rows, "刷新间隔（秒）", editor);
+        AddRow(rows, "面板快捷键", shortcutEditor, hotkeyHint);
         card = new Border().Padding(15, 0).CornerRadius(10).BorderThickness(1).Child(rows);
         repoButton = new Button().StyleName("flat-button").Padding(9, 4).CenterHorizontal().Height(32)
             .Content(new StackPanel().Horizontal().Spacing(6).Children(mark, repoName)).OnClick(OpenRepository);
@@ -69,7 +79,7 @@ internal sealed class SettingsView
             new ScrollViewer().Scroll(ScrollMode.Auto, ScrollMode.Disabled).Padding(0).BorderThickness(0)
                 .Content(new StackPanel().Children(card, error.Margin(0, 12, 0, 0), repoButton)));
         Root.FontFamily = "Microsoft YaHei UI";
-        error.IsVisible = false;
+        UpdateError();
         ApplyTheme(current.Theme);
 
         delay.Tick += FlushIntervalEdit;
@@ -89,6 +99,62 @@ internal sealed class SettingsView
         foreach (var choice in new[] { theme, offline, tray })
             choice.SelectionChanged += _ => ApplyChoices();
         startup.CheckedChanged += SetStartup;
+        hotkey.KeyDown += HotkeyKeyDown;
+        hotkey.LostFocus += FlushHotkeyEdit;
+    }
+
+    private void HotkeyKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && hotkey.Text != current.PanelHotkey)
+            hotkey.Text = current.PanelHotkey;
+        else if (e.Key == Key.Enter)
+            SetHotkey(hotkey.Text);
+        else
+        {
+            // Leave plain text, selection and clipboard shortcuts to the text editor.
+            uint key = e.Key switch
+            {
+                >= Key.F1 and <= Key.F24 => 0x70 + (uint)(e.Key - Key.F1),
+                >= Key.A and <= Key.Z when e.ControlKey && e.AltKey => 'A' + (uint)(e.Key - Key.A),
+                >= Key.D0 and <= Key.D9 when e.ControlKey && e.AltKey => '0' + (uint)(e.Key - Key.D0),
+                _ => 0
+            };
+            if (key == 0) return;
+            uint modifiers = (e.ControlKey ? PanelShortcut.Control : 0) | (e.AltKey ? PanelShortcut.Alt : 0)
+                | (e.ShiftKey ? PanelShortcut.Shift : 0) | (e.MetaKey ? PanelShortcut.Win : 0);
+            SetHotkey(new PanelShortcut(modifiers, key).ToString());
+        }
+        e.Handled = true;
+    }
+
+    private void FlushHotkeyEdit()
+    {
+        if (hotkey.Text != current.PanelHotkey) SetHotkey(hotkey.Text);
+    }
+
+    internal void FlushEdits()
+    {
+        FlushIntervalEdit();
+        FlushHotkeyEdit();
+    }
+
+    private void SetHotkey(string input)
+    {
+        if (!PanelShortcut.TryParse(input, out var shortcut))
+            hotkeyError = PanelShortcut.FormatHint;
+        else
+        {
+            var next = current.Copy();
+            next.PanelHotkey = shortcut.ToString();
+            if (next.PanelHotkey != current.PanelHotkey || hotkeyError != null)
+            {
+                hotkeyError = applySettings(next);
+                if (hotkeyError == null) current = next;
+            }
+        }
+        hotkey.Text = current.PanelHotkey;
+        hotkey.SelectAll();
+        UpdateError();
     }
 
     private static Button SmallButton(string glyph, string name, Action click)
@@ -98,11 +164,12 @@ internal sealed class SettingsView
         return button;
     }
 
-    private void AddRow(StackPanel rows, string name, FrameworkElement editor)
+    private void AddRow(StackPanel rows, string name, FrameworkElement editor, Label hint = null)
     {
         var label = new Label().Text(name).FontSize(13).CenterVertical();
+        FrameworkElement title = hint == null ? label : new StackPanel().Children(label, hint).CenterVertical();
         var row = new Grid().Height(52).Columns("*,Auto").Spacing(8)
-            .Children(label, editor.Column(1).CenterVertical().Right());
+            .Children(title, editor.Column(1).CenterVertical().Right());
         if (rows.Count != 0)
         {
             var divider = new Border().BorderThickness(0).Height(1).Top().ColumnSpan(2);
@@ -123,6 +190,7 @@ internal sealed class SettingsView
         repoButton.Foreground = repoName.Foreground = colors.Text;
         mark.Fill = colors.Text;
         error.Foreground = colors.Error;
+        hotkeyHint.Foreground = colors.Muted;
         foreach (var divider in dividers) divider.Background = colors.Outline;
         foreach (var label in rowLabels) label.Foreground = colors.Text;
         foreach (var choice in new[] { theme, offline, tray }) choice.ApplyTheme(colors);
@@ -209,7 +277,8 @@ internal sealed class SettingsView
 
     private void UpdateError()
     {
-        error.Text = lastError ?? (invalid ? $"请输入 {Settings.MinPollSeconds}–{Settings.MaxPollSeconds} 之间的刷新秒数" : "");
+        string other = lastError ?? (invalid ? $"请输入 {Settings.MinPollSeconds}–{Settings.MaxPollSeconds} 之间的刷新秒数" : null);
+        error.Text = hotkeyError == null ? other ?? "" : other == null ? hotkeyError : hotkeyError + "\n" + other;
         error.IsVisible = error.Text.Length != 0;
     }
 }

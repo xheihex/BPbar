@@ -18,7 +18,7 @@ internal sealed class TrayPresenter(Func<ContextMenu> menu, Action<DesktopNative
     }
     private readonly List<Slot> slots = new();
 
-    internal void Render(DeviceGroup[] visible, DeviceGroup[] cached, Settings settings)
+    internal void Render(DeviceGroup[] visible, DeviceGroup[] cached, Settings settings, bool hotkeyUnavailable)
     {
         int count = settings.SeparateIcons ? Math.Max(1, visible.Length) : 1;
         var palette = new BatteryColors(settings.Theme);
@@ -39,7 +39,7 @@ internal sealed class TrayPresenter(Func<ContextMenu> menu, Action<DesktopNative
             var group = settings.SeparateIcons && i < visible.Length ? visible[i] : null;
             int? value = group != null ? group.TrayPercent : DisplayModel.Minimum(cached.Select(g => g.TrayPercent));
             string tip = group != null ? DisplayModel.Tooltip(group) : value.HasValue ? "最低 " + DisplayModel.Percent(value) : "未连接";
-            slot.Icon.ToolTipText = "BPbar · " + tip;
+            slot.Icon.ToolTipText = "BPbar · " + tip + (hotkeyUnavailable ? "\n面板快捷键不可用，请在设置中重设" : "");
             var background = palette.Level(value);
             var foreground = palette.TrayForeground(value);
             var accent = TrayIconImage.Accent(group, cached);

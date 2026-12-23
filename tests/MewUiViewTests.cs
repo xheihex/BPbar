@@ -23,6 +23,7 @@ internal static class MewUiViewTests
         string output = Path.GetFullPath(args.Single());
         Directory.CreateDirectory(output);
         TestMenuOwnership();
+        MewUiHotkeyTests.Run(Check);
         Direct2DBackend.Register();
         using (var session = HeadlessSession.Start(new HeadlessOptions
         {
@@ -44,7 +45,11 @@ internal static class MewUiViewTests
         {
             TestOfflineButtons(scaled, output);
             TestAudioSession(scaled);
-            if (dpi == 144) MewUiPanelSizeTests.Run(scaled, Check);
+            if (dpi == 144)
+            {
+                MewUiPanelSizeTests.Run(scaled, Check);
+                TestSettings(scaled, Path.Combine(output, "150pct"));
+            }
         }
         Console.WriteLine($"MewUI view assertions: {passed}/{passed} passed.");
         return 0;
@@ -90,10 +95,12 @@ internal static class MewUiViewTests
 
     private static void TestSettings(HeadlessSession session, string output)
     {
+        Directory.CreateDirectory(output);
         var applied = new Settings { Theme = "System", PollSeconds = 120 };
         int writes = 0;
         var view = session.Run(() => new SettingsView(applied, next =>
         {
+            if (next.PanelHotkey == "F8") return "快捷键 F8 已被占用，请重设。";
             applied = next; writes++;
             Application.Current.SetTheme(Enum.Parse<ThemeVariant>(next.Theme));
             return null;
@@ -106,10 +113,10 @@ internal static class MewUiViewTests
         });
         var link = session.Run(() => Find<Button>(view.Root).Single(b => AutomationProperties.GetName(b) == "在浏览器中打开 xheihex/BPbar"));
         double normalHeight = session.Run(() => window.ClientSize.Height);
-        Check(session.Run(() => normalHeight < 320 && Math.Abs(normalHeight - link.Bounds.Bottom) <= 1),
+        Check(session.Run(() => Math.Abs(normalHeight - 366) <= 2 && Math.Abs(normalHeight - link.Bounds.Bottom) <= 1),
             "settings client fits the last repository row without an unused footer");
         var theme = session.Run(() => Find<PreferenceChoice>(view.Root).Single(c => AutomationProperties.GetName(c) == "外观主题"));
-        var interval = session.Run(() => Find<TextBox>(view.Root).Single());
+        var interval = session.Run(() => Find<TextBox>(view.Root).Single(b => AutomationProperties.GetName(b) == "刷新间隔（秒）"));
         window.SendClick(session.Run(theme.CenterInWindow));
         Check(session.Run(() => theme.IsDropDownOpen), "theme opens from the rendered field");
         window.SendKeyPress(Key.Down);
@@ -154,6 +161,36 @@ internal static class MewUiViewTests
         Enter("3600");
         window.SendKeyPress(Key.Enter);
         Check(applied.PollSeconds == 3600 && writes == 4, "Enter commits the upper bound");
+        var hotkey = session.Run(() => Find<TextBox>(view.Root).Single(b => AutomationProperties.GetName(b) == "面板快捷键"));
+        var clear = session.Run(() => Find<Button>(view.Root).Single(b => AutomationProperties.GetName(b) == "清除面板快捷键"));
+        Check(session.Run(() => hotkey.Text == "F9" && hotkey.Bounds.Right < clear.Bounds.Left &&
+            clear.Bounds.Bottom < link.Bounds.Top), "default hotkey and clear button fit the last preference row");
+        window.SendClick(session.Run(hotkey.CenterInWindow));
+        window.SendKeyPress(Key.F8);
+        Check(session.Run(() => hotkey.Text == "F9" && Find<Label>(view.Root).Any(l => l.IsVisible && l.Text.Contains("占用")))
+            && writes == 4, "rejected shortcut restores F9 and shows conflict feedback");
+        Save(window.CaptureFrame(), output, "settings-hotkey-conflict");
+        window.SendKeyPress(Key.F10, ModifierKeys.Control | ModifierKeys.Shift);
+        Check(applied.PanelHotkey == "Ctrl+Shift+F10" && writes == 5 &&
+            session.Run(() => Math.Abs(window.ClientSize.Height - normalHeight) <= 1),
+            "a new function key combination clears the conflict");
+        window.SendKeyPress(Key.A, ModifierKeys.Control);
+        window.SendTextInput("alt+ctrl+b");
+        window.SendKeyPress(Key.Escape);
+        Check(session.Run(() => hotkey.Text == "Ctrl+Shift+F10") && writes == 5, "Escape discards the shortcut draft");
+        window.SendKeyPress(Key.A, ModifierKeys.Control);
+        window.SendTextInput("alt+ctrl+b");
+        window.SendKeyPress(Key.Enter);
+        Check(applied.PanelHotkey == "Ctrl+Alt+B" && writes == 6, "typed shortcut normalizes and commits on Enter");
+        window.SendClick(session.Run(clear.CenterInWindow));
+        Check(applied.PanelHotkey == "" && writes == 7 && applied.PollSeconds == 3600, "clear disables only the panel shortcut");
+        window.SendClick(session.Run(hotkey.CenterInWindow));
+        window.SendKeyPress(Key.B, ModifierKeys.Control | ModifierKeys.Alt);
+        Check(applied.PanelHotkey == "Ctrl+Alt+B" && writes == 8, "Ctrl+Alt+letter can also be pressed directly");
+        window.SendKeyPress(Key.A, ModifierKeys.Control);
+        window.SendTextInput("F9");
+        session.Run(() => interval.Focus());
+        Check(applied.PanelHotkey == "F9" && writes == 9, "leaving the shortcut field applies a typed F9");
         session.Run(window.Close);
     }
 

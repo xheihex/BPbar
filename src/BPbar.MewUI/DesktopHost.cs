@@ -16,6 +16,8 @@ internal sealed class DesktopHost : IDisposable
     private readonly AudioPanelSession audio;
     private readonly TrayPresenter tray;
     private readonly PanelHost panel;
+    private PanelHotkey hotkey;
+    private string hotkeyError;
     private readonly DispatcherTimer poll, connections;
     private readonly IconSource icon = IconSource.FromResource<DesktopHost>("BPbar.app.ico");
     private readonly Command refresh = new("bpbar.refresh", "立即刷新"),
@@ -49,7 +51,7 @@ internal sealed class DesktopHost : IDisposable
             else monitor.SetReconnectPanelVisible(visible);
             audio.SetVisible(visible);
         });
-        tray = new TrayPresenter(CreateMenu, point => panel.Show(point));
+        tray = new TrayPresenter(CreateMenu, OpenPanel);
         poll = new DispatcherTimer(TimeSpan.FromSeconds(Current.PollSeconds));
         connections = new DispatcherTimer(TimeSpan.FromSeconds(2));
         if (monitor != null)
@@ -77,6 +79,12 @@ internal sealed class DesktopHost : IDisposable
         settingsWait = ThreadPool.RegisterWaitForSingleObject(settingsEvent, (_, _) => dispatcher.BeginInvoke(() => { if (!disposed) ShowSettings(); }), null, -1, false);
 
         Render();
+        if (demo == null)
+        {
+            hotkey = panel.BindHotkey(() => OpenPanel(DesktopNative.TrayAnchor));
+            hotkeyError = hotkey.Change(Current.PanelHotkey, () => null);
+            if (hotkeyError != null) Render();
+        }
         if (openSettings) ShowSettings();
         else if (!background && !smoke) ShowPanel();
         else panel.Warm();
@@ -93,7 +101,8 @@ internal sealed class DesktopHost : IDisposable
         return menu;
     }
 
-    private void ShowPanel() => panel.Show(DesktopNative.Cursor);
+    private void OpenPanel(DesktopNative.PixelPoint point) => panel.Show(point);
+    private void ShowPanel() => OpenPanel(DesktopNative.Cursor);
     private static void OpenFolder()
     {
         try
@@ -141,7 +150,8 @@ internal sealed class DesktopHost : IDisposable
     {
         if (disposed) return;
         RenderPanel();
-        tray.Render(DisplayModel.VisibleGroups(Snapshot, Current), DisplayModel.CachedGroups(Snapshot, Current), Current);
+        tray.Render(DisplayModel.VisibleGroups(Snapshot, Current), DisplayModel.CachedGroups(Snapshot, Current), Current,
+            hotkeyError != null);
     }
 
     private void ApplyTheme() => Application.Current.SetTheme(Current.Theme switch
@@ -158,11 +168,16 @@ internal sealed class DesktopHost : IDisposable
     private string ApplySettings(Settings next)
     {
         var old = Current;
-        if (old.HasSamePreferences(next)) return null;
+        bool unchanged = old.HasSamePreferences(next);
+        // Enter on a failed startup binding retries it. Unrelated edits must still save.
+        if (unchanged && hotkeyError == null) return null;
+        bool rebind = unchanged || old.PanelHotkey != next.PanelHotkey;
         if (demo == null)
         {
-            string error = monitor.ApplySettings(next);
+            string error = rebind ? hotkey.Change(next.PanelHotkey, () => monitor.ApplySettings(next))
+                : monitor.ApplySettings(next);
             if (error != null) return error;
+            if (rebind) hotkeyError = null;
         }
         else { next.Devices = old.Devices; demo.Settings = next; }
         if (old.PollSeconds != Current.PollSeconds) poll.Interval = TimeSpan.FromSeconds(Current.PollSeconds);
@@ -184,7 +199,7 @@ internal sealed class DesktopHost : IDisposable
             if (demo == null) return DesktopNative.SetLogin(enabled);
             demo.Login = enabled;
             return null;
-        });
+        }, hotkeyError);
         var window = settingsWindow = new Window
         {
             Title = "BPbar · 设置", Icon = icon, CanMaximize = false,
@@ -229,7 +244,7 @@ internal sealed class DesktopHost : IDisposable
         {
             if (!e.Handled && e.Key == Key.Escape && !settingsView.IsChoiceOpen) { e.Handled = true; window.Close(); }
         };
-        window.Closing += _ => settingsView.FlushIntervalEdit();
+        window.Closing += _ => settingsView.FlushEdits();
         window.Closed += () =>
         {
             activation.Dispose();
@@ -309,8 +324,9 @@ internal sealed class DesktopHost : IDisposable
         connections.Dispose();
         poll.Dispose();
         monitor?.Dispose();
-        tray.Dispose();
         if (Application.IsRunning) settingsWindow?.Close();
+        hotkey?.Dispose();
+        tray.Dispose();
         panel.Dispose();
     }
 }

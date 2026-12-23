@@ -21,6 +21,10 @@ internal static class DesktopNative
     private struct MonitorInfo { public int Size; public Bounds Display, Work; public uint Flags; }
 
     internal static PixelPoint Cursor => GetCursorPos(out var point) ? point : default;
+    // A keyboard request has no icon click coordinates. Use the notification area's
+    // taskbar to select the monitor, leaving all edge and DPI calculations to Position.
+    internal static PixelPoint TrayAnchor => GetWindowRect(FindWindowW("Shell_TrayWnd", null), out var bar)
+        ? new((bar.Left + bar.Right) / 2, (bar.Top + bar.Bottom) / 2) : Cursor;
     internal static PixelPoint Center(Window window) => GetWindowRect(window.Handle, out var frame)
         ? new((frame.Left + frame.Right) / 2, (frame.Top + frame.Bottom) / 2) : Cursor;
 
@@ -100,6 +104,7 @@ internal static class DesktopNative
         catch (Exception e) { return "无法更新登录后启动：" + e.Message; }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)] private static extern nint FindWindowW(string className, string title);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Bounds bounds);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PixelPoint point);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);

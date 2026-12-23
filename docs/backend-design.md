@@ -51,6 +51,8 @@ MewUI 的 Win32 消息循环和 WinUI 的 DispatcherQueue 各自提供 UI 同步
 
 `%LOCALAPPDATA%\BPbar\settings.json` 是两种前端共享的用户配置。首次启动查找 EXE 同目录的旧版 `settings.json`，解析成功后复制到用户目录并保留原件。已有用户配置始终优先。两个位置都无配置时创建完整的 `{}`。常驻和诊断使用同一个配置互斥量串行化初始化、恢复和写入。文件损坏时先在同目录备份为 `settings.json.corrupt-*.bak`，再恢复 `{}`。缺省为跟随系统、保留断联、汇总图标、120 秒。显式旧偏好继续生效，旧专用地址可用于选择协议。只有旧地址而无有效读数的设备仍需重新成功读取才能建档。[配置模型](../src/BPbar.Core/Settings.cs) · [位置](../src/BPbar.Core/Files.cs)
 
+`Settings.PanelHotkey` 是字符串偏好，参加 `HasSamePreferences` 比较。缺字段时默认 `F9`，清除写入空字符串，显式 null 也按禁用处理。自定义值例如 `Ctrl+Alt+B`。两个前端保存时均保留该值，只有 MewUI 主版负责校验和注册。写入仍通过 `BatteryMonitor.ApplySettings` 接回最新设备历史，未新增蓝牙操作。
+
 正常写入由单实例常驻会话负责。偏好变更和删除历史保存成功后才确认修改。首次取得有效电量或新的盒电量时，先更新显示，配置写入失败保留待写状态，下次刷新重试。同值刷新不重写配置。JSON 使用源生成元数据及同目录唯一临时文件，完整序列化后替换目标。快照日期保留可兼容旧版的格式。[JSON 读写](../src/BPbar.Core/JsonFiles.cs)
 
 `--devices` 只输出设备枚举。`--snapshot` 在独立的配置副本上单次采样，将读数写入 `latest.json`，不会将副本提交给常驻会话。诊断和常驻的快照文件采用完整替换，最后一次完成写入者提供当前诊断快照。设备地址、日志和原始快照只保留在本机。[MewUI 入口](../src/BPbar.MewUI/Program.cs) · [WinUI 入口](../src/BPbar.WinUI/Desktop/DesktopEntry.cs)
