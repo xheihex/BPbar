@@ -81,7 +81,7 @@ internal sealed class DesktopHost : IDisposable
         Render();
         if (demo == null)
         {
-            hotkey = panel.BindHotkey(() => OpenPanel(DesktopNative.TrayAnchor));
+            hotkey = panel.BindHotkey();
             hotkeyError = hotkey.Change(Current.PanelHotkey, () => null);
             if (hotkeyError != null) Render();
         }
@@ -258,7 +258,7 @@ internal sealed class DesktopHost : IDisposable
     // Each phase observes a delivered frame or a realized native window. A missing event fails the run.
     private void StartSmoke()
     {
-        int phase = -1, lastPhase = -2, ticks = 0;
+        int phase = -2, lastPhase = -3, ticks = 0;
         smokeTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(150));
         smokeTimer.Tick += () =>
         {
@@ -275,16 +275,26 @@ internal sealed class DesktopHost : IDisposable
             }
             switch (phase)
             {
-                // Start after the startup message pump has settled, as on a tray click.
-                case -1 when ticks >= 3:
-                    ShowPanel(); phase++; break;
+                // Exercise the actual hotkey handler without registering a global key in demo mode.
+                case -2 when ticks >= 3:
+                    panel.ToggleFromHotkey();
+                    if (!panel.Preparing) { Exit(); return; }
+                    panel.ToggleFromHotkey();
+                    phase++; break;
+                case -1 when !panel.Visible && !panel.Preparing:
+                    Console.Error.WriteLine("smoke hotkey: pending opening cancelled");
+                    OpenPanel(DesktopNative.TrayAnchor); phase++; break;
                 case 0 when panel.Visible && audio.Card(Snapshot.Devices[0].Address).Audio.CanSwitch(AudioFlow.Input)
                     && audio.Card(Snapshot.Devices[0].Address).Audio.CanSwitch(AudioFlow.Output):
                     Console.Error.WriteLine("smoke demo audio: input and output ready");
-                    panel.Hide(); phase++; break;
-                case 1:
-                    ShowPanel(); phase++; break;
+                    OpenPanel(DesktopNative.TrayAnchor);
+                    if (!panel.Visible) { Exit(); return; }
+                    panel.ToggleFromHotkey(); phase++; break;
+                case 1 when !panel.Visible && !panel.Preparing:
+                    Console.Error.WriteLine("smoke hotkey: tray-opened panel hidden");
+                    panel.ToggleFromHotkey(); phase++; break;
                 case 2 when panel.Visible:
+                    Console.Error.WriteLine("smoke hotkey: panel reopened");
                     Refresh(); ShowSettings(); phase++; break;
                 case 3 when DesktopNative.IsVisible(settingsWindow) &&
                     (!DesktopNative.HasForeground(settingsWindow) || (panel.Visible && panel.Preview)):

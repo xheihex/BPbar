@@ -89,7 +89,7 @@ internal sealed class PanelHost : IDisposable
         finally { warming = false; }
     }
 
-    internal PanelHotkey BindHotkey(Action show)
+    internal PanelHotkey BindHotkey()
     {
         Warm();
         var hotkey = new PanelHotkey(window.Handle);
@@ -99,10 +99,17 @@ internal sealed class PanelHost : IDisposable
             if (args is Win32NativeMessageEventArgs msg && msg.Msg == WM_HOTKEY && hotkey.Matches(msg.WParam, msg.LParam))
             {
                 msg.Handled = true;
-                show();
+                ToggleFromHotkey();
             }
         };
         return hotkey;
+    }
+
+    internal void ToggleFromHotkey()
+    {
+        // Hide also invalidates a pending first frame, so a fast second press cancels the opening.
+        if (Visible || Preparing) Hide();
+        else Show(DesktopNative.TrayAnchor);
     }
 
     internal void Show(DesktopNative.PixelPoint point, Window owner = null)
